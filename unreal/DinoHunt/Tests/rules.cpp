@@ -1,6 +1,12 @@
 #include "../Source/DinoHunt/HuntRules.h"
 #include <cassert>
 int main(){
+ FHuntFrameRate Counter;
+ Counter.Add(0);
+ for(int i=0;i<16;++i)Counter.Add(1./32);
+ assert(Counter.Fps==32);
+ Counter.Add(.25); Counter.Add(.25);
+ assert(Counter.Fps==4);
  assert(FHuntPose::Sample(.19,0,0).Jaw>.99);
  auto Hit=FHuntPose::Sample(.31,1.57,1);
  assert(Hit.Jaw<.001 && Hit.Lunge>.99 && Hit.Swing>22 && Hit.Bounce>3);

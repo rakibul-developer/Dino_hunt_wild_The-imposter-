@@ -1,5 +1,7 @@
 #include "HuntMode.h"
 #include "InputCoreTypes.h"
+#include "Engine/Engine.h"
+#include "Misc/App.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
@@ -135,6 +137,9 @@ void AHuntPawn::BuildForest(){
 void AHuntPawn::BeginPlay(){
  Super::BeginPlay();
  SetActorLocation(FVector::ZeroVector);
+#if PLATFORM_ANDROID
+ if(GEngine)GEngine->SetMaxFPS(30.f);
+#endif
  BuildRex();
  BuildForest();
  Target->SetAbsolute(true,true,true);
@@ -151,6 +156,11 @@ void AHuntPawn::BeginPlay(){
  if(auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>()){
   Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
   Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f,.88f,.72f));
+  if(auto* Light=Cast<UDirectionalLightComponent>(Sun->GetLightComponent())){
+   Light->SetCastShadows(true);
+   Light->SetDynamicShadowDistanceMovableLight(1800.f);
+   Light->SetDynamicShadowCascades(1);
+  }
   Sun->SetActorRotation(FRotator(-47,30,0));
  }
  PlayCue(TEXT("roar"));
@@ -197,8 +207,10 @@ void AHuntPawn::Tick(float Dt){
  if(Scan&&Rules.Scan()){Heading=(Prey-GetActorLocation()).Rotation().Yaw;PlayCue(TEXT("pulse"));}
  const FRotator Facing(0,Heading,0);
  const FVector Move=Facing.RotateVector(FVector(Forward,Side,0).GetClampedToMaxSize(1));
- SetActorLocation((GetActorLocation()+Move*Dt*620).GetClampedToMaxSize(5400));
- Body->SetRelativeRotation(Facing);
+ const FVector Before=GetActorLocation();
+ VelocitySmoothed=FMath::VInterpTo(VelocitySmoothed,Move*620.,Dt,8.f);
+ SetActorLocation((Before+VelocitySmoothed*Dt).GetClampedToMaxSize(5400));
+ const double Speed=Dt>0?FMath::Min(1.,(GetActorLocation()-Before).Size()/(620.*Dt)):0.;
  if(Hit&&Rules.Bite())PlayCue(TEXT("bite"));
  const FVector Gap=Prey-GetActorLocation();
  Range=Gap.Size();
@@ -208,26 +220,30 @@ void AHuntPawn::Tick(float Dt){
   Impact=.28;
  }
  const double Age=Rules.Time-Rules.Ready+.84;
- Motion+=(Move.Size()-Motion)*(1.-FMath::Exp(-11.*Dt));
- Phase+=Move.Size()*Dt*10.;
+ Motion+=(Speed-Motion)*(1.-FMath::Exp(-11.*Dt));
+ Phase+=Speed*Dt*10.;
  const auto Pose=FHuntPose::Sample(Age,Phase,Motion);
+ // Lower the snout on contact and shift weight over the supporting foot.
+ Body->SetRelativeRotation(FRotator(-6*Pose.Lunge,Heading,2.4*Motion*FMath::Cos(Phase)));
  Jaw->SetRelativeRotation(FRotator(-38*Pose.Jaw,0,0));
  LeftLeg->SetRelativeRotation(FRotator(Pose.Swing,0,0));
  RightLeg->SetRelativeRotation(FRotator(-Pose.Swing,0,0));
  Body->SetRelativeLocation(Facing.Vector()*(48*Pose.Lunge)+FVector(0,0,Pose.Bounce+1.6*FMath::Sin(T*2.7)));
  const double Kick=Impact*Impact*125*FMath::Sin(Impact*34);
- Body->SetVisibility(Rules.Zoom==1,true);
+ if(Body->IsVisible()!=(Rules.Zoom==1))Body->SetVisibility(Rules.Zoom==1,true);
  Lens->SetRelativeRotation(FRotator(Pitch,Heading,0));
  Lens->SetRelativeLocation(Rules.Zoom==1?Facing.RotateVector(FVector(-770-Kick,115,365+Kick+Pose.Bounce*.5)):FVector(0,0,205));
  Lens->SetFieldOfView(FMath::FInterpTo(Lens->FieldOfView,Rules.Fov(),Dt,15));
 }
 void AHuntHUD::DrawHUD(){
  Super::DrawHUD();
+ FrameRate.Add(FApp::GetDeltaTime());
  auto* P=Cast<AHuntPawn>(GetOwningPawn());
  if(!P||!Canvas)return;
  const auto& R=P->Rules;
  float W=Canvas->SizeX,H=Canvas->SizeY,S=H/540.f;
  DrawText(FString::Printf(TEXT("MIMIC  %d HP    %dx    %ds"),R.Hp,R.Zoom,600-int32(R.Time)),FLinearColor::White,.05f*W,30,nullptr,S);
+ DrawText(FString::Printf(TEXT("%.1f FPS"),FrameRate.Fps),FLinearColor::Yellow,.82f*W,30,nullptr,S);
  DrawText(TEXT("+"),FLinearColor::White,W*.5f,H*.5f,nullptr,S);
  DrawText(TEXT("MOVE"),FLinearColor::White,W*.14f,H*.74f,nullptr,S);
  DrawText(TEXT("ZOOM"),FLinearColor::White,W*.85f,H*.32f,nullptr,S);

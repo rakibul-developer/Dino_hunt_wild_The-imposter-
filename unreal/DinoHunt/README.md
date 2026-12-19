@@ -1,6 +1,6 @@
 # Dino Hunt — Unreal Engine 5.6 C++ forest prototype 0.8
 
-এটি কম্পিউটারের জন্য প্রাথমিক সোর্স প্রজেক্ট। Android APK আলাদা। Unreal Editor দিয়ে কম্পাইল বা প্লে টেস্ট করা হয়নি।
+এটি কম্পিউটার ও Android পরীক্ষার সোর্স প্রজেক্ট। Unreal Editor দিয়ে কম্পাইল বা প্লে টেস্ট করা হয়নি।
 
 ## কম্পিউটারে চালানোর ধাপ
 
@@ -24,3 +24,11 @@ Standalone logic tests cover jaw timing, gait, bite delay, range, cooldown, faci
 ```sh
 g++ -std=c++17 Tests/rules.cpp -o rules && ./rules
 ```
+
+## Honor X7b-তে পরীক্ষার জন্য Linux বিল্ড
+
+Android-এর সব ডিভাইসের জন্য আপাতত ARM64, OpenGL ES, ASTC (স্ক্রিপ্টে), ৩০ FPS সীমা এবং কাছের ছায়ার জন্য একটি ক্যাসকেড রাখা হয়েছে। ডানদিকে প্রতি আধা সেকেন্ডে গড় FPS দেখা যাবে। ডিভাইসে ফলাফল যাচাই করা বাকি।
+
+Android সমর্থনসহ UE 5.6, Linux C++ টুলচেইন, JDK 21, SDK 35, Build Tools 35.0.1 এবং NDK r27c প্রয়োজন। Epic-এর Turnkey দিয়ে Android সেটআপ যাচাই করুন। UE_ROOT, JAVA_HOME ও ANDROID_HOME সেট করে এই ফোল্ডারে `./build-android.sh` চালান। সম্পূর্ণ চেকআউট অথবা Import-এ flora2.png ও flora3.png লাগবে। আমদানির সময় একই নামের টেক্সচার ও অডিও আবার লেখা হবে। স্ক্রিপ্টটি এখনও UE-তে পরীক্ষা করা হয়নি।
+
+Development বিল্ডে স্থানীয় ডিবাগ কী ব্যবহারের কথা। স্ক্রিপ্ট শেষে apksigner দিয়ে স্বাক্ষর যাচাই করে Saved-এর মধ্যে APK-র পথ দেখায়। ব্যক্তিগত কী কখনো কমিট করবেন না। USB ডিবাগিং চালু করে সংযুক্ত ফোনে `adb install -r "APK_PATH"` দিয়ে ইনস্টল করুন। একই দৃশ্য ও একই সময় ধরে Godot ও Unreal-এ হাঁটা, জুম ও কামড়ের সময় FPS তুলনা করুন। Unreal-এর ৩০ FPS সীমা তুলনার সময় বিবেচনায় রাখুন।

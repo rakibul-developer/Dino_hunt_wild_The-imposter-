@@ -1,5 +1,19 @@
 #pragma once
 #include <cmath>
+struct FHuntFrameRate {
+ double Elapsed=0, Fps=0;
+ int Frames=0;
+ void Add(double Dt){
+  if(Dt<=0)return;
+  Elapsed+=Dt;
+  ++Frames;
+  if(Elapsed>=.5){
+   Fps=Frames/Elapsed;
+   Frames=0;
+   Elapsed=0;
+  }
+ }
+};
 struct FHuntPose {
  double Jaw, Lunge, Swing, Bounce;
  static double Ramp(double X) {

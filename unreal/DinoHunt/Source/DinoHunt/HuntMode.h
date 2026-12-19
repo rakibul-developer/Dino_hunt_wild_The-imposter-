@@ -18,6 +18,7 @@ UCLASS()
 class DINOHUNT_API AHuntHUD : public AHUD {
  GENERATED_BODY()
 public:
+ FHuntFrameRate FrameRate;
  virtual void DrawHUD() override;
 };
 UCLASS()
@@ -38,6 +39,7 @@ private:
  UPROPERTY() TObjectPtr<UProceduralMeshComponent> LeftLeg;
  UPROPERTY() TObjectPtr<UProceduralMeshComponent> RightLeg;
  UPROPERTY() TObjectPtr<UProceduralMeshComponent> Forest;
+ FVector VelocitySmoothed=FVector::ZeroVector;
  double Phase=0, Motion=0, Impact=0;
  void BuildForest();
  float Heading=0, Pitch=-12;
