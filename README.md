@@ -1,1 +1,48 @@
 # Dino_hunt_wild_The-imposter-
+
+Dino Hunt Wild 0.6 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
+
+## Play
+
+- **Solo + Bots** lets you select a drop location, role and match length.
+- **Play With Friends** supports 5–10 players on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
+- UDP ports 24751 and 24752 handle gameplay and room discovery. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
+- Swipe to look, use the joystick to move and hold Bite within four metres. Wild kills earn one coin and rival kills earn ten. Profiles and purchases stay on the device.
+
+## Project layout
+
+| Directory | Contents |
+| --- | --- |
+| godot | Main game, scenes, GDScript, shaders, models, audio, fonts and Android export preset |
+| android/dino | Android camera bridge and reader for private invitations |
+| scripts | QR table generator and Android build script |
+| tests | Headless gameplay and local room test |
+| unreal/DinoHunt | Separate Unreal Engine 5.6 C++ starter, with its own guide and smaller feature set |
+
+## Run and test
+
+Import `godot/project.godot` with Godot 4.8 stable. Controls are designed for touch. For a desktop test without a phone, run these commands from the repository root in an isolated test profile. The smoke test writes game preferences and uses local UDP sockets.
+
+```sh
+cd godot
+godot --headless --import
+godot --headless -s ../tests/smoke.gd
+```
+
+Look for the final PASS message. The test starts a solo session, checks lobby admission and minimum player count, runs a five-player loopback match and checks the final hit and reward.
+
+## Build Android
+
+Install the Godot 4.8 Android release template and configure Android and Java SDK paths in the editor. Use JDK 17, Android SDK platform 36, build-tools 36.1.0, Python 3, Bash, zip and unzip. Set ANDROID_HOME to the SDK path and put godot and javac on PATH. From the repository root run
+
+```sh
+bash scripts/android.sh
+```
+
+The script compiles the Java scanner, adds it to the exported APK and aligns the package. Set KEYSTORE to your own keystore path for a signed APK. Without KEYSTORE the output is build/unsigned.apk. Signing credentials are excluded. A new signing key cannot update an installation signed with the original test key.
+
+## Source history
+
+This is an editable reconstruction of the 0.6 game. GDScript was recovered from the exported build, with formatting regenerated. Some imported textures were restored as PNG. Shared WAVs and two textures came from the Unreal starter. The Android Java bridge, build configuration and tests were recreated. A byte-identical APK is not expected. The reconstructed Android package still needs a device build and camera test. The Unreal starter has separate standalone rules tests and has not been built in the Unreal Editor.
+
+Engine and font notices are under godot/art.

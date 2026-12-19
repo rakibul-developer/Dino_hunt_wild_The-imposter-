@@ -1,0 +1,392 @@
+extends Control
+var game
+var poster = preload("res://art/island.png")
+var title = preload("res://art/a.ttf")
+var font = preload("res://art/b.ttf")
+const INK = Color("08181cea")
+const ORANGE = Color("ff8527")
+const CREAM = Color("fff1d2")
+var buttons = {}
+
+func text(s, x, y, sz = 26, c = CREAM, face = font, center = false):
+	var p = Vector2(x, y)
+	if center: p.x -= face.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x * 0.5
+	draw_string_outline(face, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 4, Color("070e1299"))
+	draw_string(face, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, c)
+
+func button(key, s, x, y, w, active = false):
+	var rect = Rect2(x, y, w, 73)
+	buttons[key] = rect
+	draw_rect(rect, ORANGE if active else INK)
+	draw_rect(rect, Color("ffe2aa99"), 2)
+	text(s, x + w / 2, y + 47, 30, INK if active else CREAM, font, true)
+
+func ring(p, r, s, active = false):
+	draw_circle(p, r, Color("e76718d9") if active else Color("08151cb8"))
+	draw_arc(p, r, 0, TAU, 64, CREAM, 2, true)
+	text(s, p.x, p.y + 9, 26, CREAM, font, true)
+var fields = []
+
+func make_inputs():
+	for hint in ["Display name", "Room ID", "Six-digit PIN"]:
+		var box = LineEdit.new()
+		box.placeholder_text = hint
+		box.add_theme_font_size_override("font_size", 30)
+		box.max_length = 16 if fields.size() == 0 else 45 if fields.size() == 1 else 6
+		box.visible = false
+		box.size = Vector2(510, 70)
+		box.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		add_child(box)
+		fields.append(box)
+
+func form(s):
+	for i in fields.size():
+		fields[i].visible = (s == "profile" and i == 0) or (s == "join" and i == 2)
+	if s == "profile": fields[0].text = game.nick
+	if s == "join":
+		fields[2].clear()
+		fields[2].secret = true
+		fields[2].virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	if s != "join": fields[2].clear()
+
+func _draw():
+	if !game: return
+	buttons.clear()
+	var g = game
+	var w = size.x
+	var h = size.y
+	var x = w / 2
+	var y = h / 2
+	if g.state != "hunt":
+		if g.state not in ["pause", "win", "loss"]:
+			var k = max(w / poster.get_width(), h / poster.get_height())
+			var dim = poster.get_size() * k
+			draw_texture_rect(poster, Rect2((size - dim) * 0.5, dim), false)
+		if g.state == "home":
+			draw_rect(Rect2(Vector2.ZERO, size), Color("00151e44"))
+			var l = w * 0.066
+			button("profile", "EDIT NAME", l, 40, 164)
+			text(g.nick + "   /   " + g.rank_name(), l + 190, 86, 29)
+			if g.info != "": text(g.info, l, 153, 25, ORANGE)
+			text("WINS  " + str(g.wins) + "    /    COINS  " + str(g.coins), w - 218, 86, 27, CREAM, font, true)
+			text("W I L D    /    THE IMPOSTOR", l, h * 0.35, 29)
+			text("DINO", l, h * 0.58, 134, CREAM, title)
+			text("HUNT", l + title.get_string_size("DINO", HORIZONTAL_ALIGNMENT_LEFT, -1, 134).x + 18, h * 0.58, 134, ORANGE, title)
+			button("friends", "PLAY WITH FRIENDS", l, h * 0.655, 282, true)
+			button("solo", "SOLO + BOTS", l + 296, h * 0.655, 207)
+			button("shop", "SKINS", l + 517, h * 0.655, 135)
+			button("help", "RULES", l, h - 105, 140)
+			button("quality", "HD" if g.hd else "SMOOTH", w - 346, h - 106, 132)
+			button("sound", "SFX ON" if g.sound else "SFX OFF", w - 200, h - 106, 135)
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color("061317ed"))
+		var headings = {"profile": "YOUR PROFILE", "friends": "PRIVATE ROOM", "join": "JOIN ROOM", "joining": "AWAITING HOST" if g.waiting else "CONNECTING...", "browse": "NEARBY ROOMS", "showqr": "PRIVATE INVITE", "requests": "JOIN REQUESTS", "lobby": "BASE CAMP", "pick": "CHOOSE YOUR DROP", "shop": "DINO SKINS", "help": "FIELD GUIDE", "pause": "MATCH LIVE" if g.net else "PAUSED", "win": "WINNER WINNER DINO DINNER!" if g.mine != g.fake else "THE LAST PREDATOR", "loss": "HUNT OVER"}
+		text(headings.get(g.state, "DINO HUNT"), x, 99, 53, ORANGE, title, true)
+		var back = "home"
+		match g.state:
+			"profile", "join":
+				for i in 3: fields[i].position = Vector2(x - 255, 154 + max(0, i - 1) * 86)
+				var edit = g.state == "profile"
+				if edit: text("Saved on this device    /    1 to 16 characters", x, 289, 26, CREAM, font, true)
+				button("rename" if edit else "connect", "SAVE NAME" if edit else "CONNECT", x - 145, 333, 290, true)
+				if !edit:
+					text("ROOM  " + g.room_id + "    /    Enter the host’s PIN", x, 201, 29, CREAM, font, true)
+					back = "browse"
+			"friends":
+				text("5–10 players including host    /    Same Wi-Fi or hotspot", x, 199, 32, CREAM, font, true)
+				button("create", "CREATE ROOM", x - 455, 264, 290, true)
+				button("browse", "NEARBY ROOMS", x - 145, 264, 290)
+				button("scan", "SCAN QR", x + 165, 264, 290)
+				text("Choose a nearby room and enter its PIN, or scan the host’s invite.", x, 412, 27, CREAM, font, true)
+				text("Use a trusted private network. The host approves each player.", x, 462, 25, ORANGE, font, true)
+			"joining":
+				text("ROOM   " + g.room_id, x, 262, 34, ORANGE, font, true)
+				text("Ask the host to tap REQUESTS and accept you." if g.waiting else "Connecting on your local network...", x, 345, 27, CREAM, font, true)
+			"browse":
+				back = "friends"
+				if g.wanted != "": text("Looking for your QR invite...", x, 306, 30, CREAM, font, true)
+				elif g.found.is_empty():
+					text("Searching this Wi-Fi for open rooms...", x, 272, 32, CREAM, font, true)
+					text("Check that the host is in the lobby and the room is unlocked.", x, 352, 25, CREAM, font, true)
+				else:
+					var keys = g.found.keys()
+					keys.sort()
+					g.page = min(g.page, int((keys.size() - 1) / 4))
+					for j in range(4 * g.page, min(4 * g.page + 4, keys.size())):
+						var k = keys[j]
+						button("near" + k, "ROOM   " + k + "          /          " + str(g.found[k][1]) + " of 10          JOIN", x - 326, 151 + 93 * (j % 4), 652)
+					if keys.size() > 4: button("more", "NEXT", x + 345, 430, 168)
+				button("browse", "REFRESH", x - 118, 550, 236, true)
+			"showqr":
+				back = "lobby"
+				var origin = Vector2(floor(x) - 168, 183)
+				draw_rect(Rect2(origin - Vector2(66, 66), Vector2(468, 468)), Color.WHITE)
+				for k in 441:
+					if g.qr[k] == 49: draw_rect(Rect2(origin + Vector2(k % 21, int(k / 21)) * 16, Vector2(16, 16)), Color.BLACK)
+				if !g.queue.is_empty(): button("requests", "REQUESTS   " + str(g.queue.size()), x + 272, 302, 238, true)
+				text("ROOM   " + g.room_id + "     /     Scan in Dino Hunt, then wait for approval.", x, 636, 25, CREAM, font, true)
+			"requests":
+				back = "lobby"
+				if g.queue.is_empty(): text("No pending requests", x, 337, 29, CREAM, font, true)
+				else:
+					var first = g.queue.keys()[0]
+					text(str(g.queue.size()) + " WAITING    /    Next player", x, 197, 26, ORANGE, font, true)
+					text(g.queue[first][0][0], x, 290, 43, CREAM, font, true)
+					button("yes" + str(first), "ACCEPT", x - 246, 363, 232, true)
+					button("no" + str(first), "DECLINE", x + 14, 363, 232)
+			"lobby":
+				text("ROOM   " + g.room_id + ("      /      PIN   " + g.pin if g.host else "      /      Connected"), x, 150, 29, CREAM, font, true)
+				text("%d / 10 PLAYERS      •      MINIMUM 5      •      %d MIN" % [g.roster.size(), g.minutes], x, 195, 25, ORANGE, font, true)
+				var j = 0
+				for peer in g.roster:
+					var row = g.roster[peer]
+					var left = x - 505 + 520 * int(j / 5)
+					var top = 215 + 50 * (j % 5)
+					draw_rect(Rect2(left, top, 490, 44), Color("304240ae"))
+					text(row[0], left + 13, top + 31, 24)
+					text(g.ZONES[row[1]], left + 282, top + 31, 21, ORANGE)
+					if g.host and peer != 1:
+						text("KICK", left + 431, top + 30, 20, ORANGE)
+						buttons["kick" + str(peer)] = Rect2(left + 417, top, 71, 44)
+					j += 1
+				button("pick", "DROP AREA", x - 353, 490, 207)
+				if g.host:
+					button("showqr", "SHOW QR", x - 337, h - 104, 193)
+					button("requests", "REQUESTS   " + str(g.queue.size()), x - 128, h - 104, 246, !g.queue.is_empty())
+					button("lock", "UNLOCK" if g.locked else "LOCK", x + 134, h - 104, 200)
+					button("time", str(g.minutes) + " MIN", x - 130, 490, 182)
+					button("play", "START MATCH", x + 68, 490, 285, g.roster.size() >= 5)
+				else: text("Waiting for the host", x + 98, 539, 30, CREAM, font, true)
+			"pick":
+				var origin = Vector2(x - 215, y + 19)
+				draw_circle(origin, 229, Color("214135"))
+				for r in [75, 150, 228]: draw_arc(origin, r, 0, TAU, 90, Color("9fb99c66"), 2)
+				for k in range(-4, 5):
+					var d = sqrt(229 * 229 - k * k * 2500)
+					draw_line(origin + Vector2(k * 50, - d), origin + Vector2(k * 50, d), Color("ffffff19"))
+					draw_line(origin + Vector2(- d, k * 50), origin + Vector2(d, k * 50), Color("ffffff19"))
+				for c in g.CAVES: draw_circle(origin + c * 1.72, 7, Color("080e0c"))
+				for i in 6:
+					var pt = origin + g.SPAWNS[i] * 1.72
+					ring(pt, 31, str(i + 1), g.area == i)
+					buttons["loc" + str(i)] = Rect2(pt - Vector2(37, 37), Vector2(74, 74))
+					text(str(i + 1) + "   " + g.ZONES[i], x + 100, 176 + i * 41, 27, ORANGE if g.area == i else CREAM)
+					buttons["area" + str(i)] = Rect2(x + 83, 145 + i * 41, 290, 40)
+				if !g.net:
+					button("role", ["RANDOM ROLE", "HUNTER", "FAKE DINO"][g.choice], x + 89, 416, 239)
+					button("time", str(g.minutes) + " MIN", x + 342, 416, 157)
+				else: back = "lobby"
+				button("land", "CONFIRM DROP" if g.net else "START SOLO", x + 89, 509, 410, true)
+			"shop":
+				text(str(g.coins) + " COINS     /     Cosmetic only", x, 159, 27, CREAM, font, true)
+				for i in 6:
+					var left = x - 458 + (i % 3) * 310
+					var top = 191 + int(i / 3) * 187
+					draw_rect(Rect2(left, top, 290, 163), Color("22343a"))
+					draw_circle(Vector2(left + 51, top + 45), 27, Color(["d5a878", "789764", "a9a69d", "79b1cb", "e3bc5d", "bd674b"][i]))
+					text(g.SKINS[i], left + 98, top + 55, 28)
+					button("buy" + str(i), "EQUIPPED" if g.skin_id == i else "EQUIP" if i in g.owned else "BUY   " + str(g.COST[i]), left + 9, top + 81, 272, g.skin_id == i)
+			"pause", "help":
+				var lines = ["Hunters compete for the last bite. The fake wins by surviving or being last alive.", "Hold BITE within 4m. Wild kills earn 1 coin. Rival kills earn 10. Finish to bank coins.", "Red arc means fake nearby. Amber means rival. Footprints show movement. X marks a kill.", "Stand still in caves or tall grass to hide. Fake can tap DECOY for 8s of silent movement.", "Tap zoom to select 1x–8x. The boundary shrinks. Eliminated players can spectate.", "In rooms the match continues while this menu is open. If the host leaves, the room closes."]
+				for i in lines.size(): text(lines[i], x, 175 + i * 53, 26, CREAM, font, true)
+				if g.state == "pause": button("resume", "RESUME", x - 130, 512, 260, true)
+			"win", "loss":
+				text(g.winner_name, x, 234, 50, CREAM, title, true)
+				text(g.result, x, 306, 30, ORANGE, font, true)
+				text("HUNTS   %d       /       +%d COINS       /       BALANCE   %d" % [g.kills, g.points, g.coins], x, 407, 31, CREAM, font, true)
+		if g.info != "": text(g.info, x, h - 38 if g.state != "lobby" else 121, 21, ORANGE, font, true)
+		button(back, "LEAVE" if g.net and back == "home" else "BACK", 64, h - 104, 165)
+		return
+	if g.downpour:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("54739326"))
+		for i in 94:
+			var pt = Vector2(fposmod(i * 173.0 - g.clock * 214.0, w), fposmod(i * 87.0 + g.clock * 936.0, h))
+			draw_line(pt, pt + Vector2(-4, 19), Color("a7c7e358"), 1.4)
+	if g.hpflash > 0: draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0, 0, g.hpflash * 0.53))
+	draw_rect(Rect2(60, 31, 265, 90), INK)
+	text(str(Engine.get_frames_per_second()) + " FPS", 74, 151, 21, CREAM)
+	text("HP", 74, 65, 21)
+	text("RUN", 74, 99, 21)
+	for i in 2:
+		draw_rect(Rect2(119, 49 + 34 * i, 187, 14), Color("425555"))
+		draw_rect(Rect2(119, 49 + 34 * i, 1.87 * clamp(g.hero.hp * 100.0 / (165 if g.hero == g.mimic else 100) if !i else g.stamina, 0, 100), 14), Color("81cf71") if !i else ORANGE)
+	draw_rect(Rect2(w / 2 - 160, 22, 320, 67), INK)
+	var left = ceili(g.minutes * 60 - g.clock)
+	text("%02d:%02d     /     ALIVE %02d" % [int(left / 60), left % 60, g.live_count], w / 2, 67, 31, CREAM, font, true)
+	for j in 9:
+		var az = roundi(rad_to_deg(g.yaw) / 15) + j - 4
+		var deg = posmod(az * 15, 360)
+		text({0: "N", 90: "E", 180: "S", 270: "W"}.get(deg, str(deg)), w / 2 + (az * 15 - rad_to_deg(g.yaw)) * 4, 119, 20, CREAM, font, true)
+	var spec = g.mine != g.watchers
+	var msg = "Watching " + g.hero.alias if spec else g.note if g.until > g.clock else ("FAKE" if g.mine == g.fake else "HUNTER") + "    /    +" + str(g.points) + " COINS"
+	if g.hero.hidden: msg += "   •   HIDDEN"
+	text(msg, x, 166, 26, CREAM, font, true)
+	var radar = Vector2(w - 160, 133)
+	draw_circle(radar, 94, Color("08181cea"))
+	for r in [47, 94]: draw_arc(radar, r, 0, TAU, 70, Color("eeeeee99"), 2)
+	var pivot = g.hero.p
+	for patch in g.GRASS:
+		var dot = (patch - pivot).rotated(- g.yaw) * 1.5
+		if dot.length() < 83: draw_circle(radar + dot, 9, Color("528b54"))
+	for cave in g.CAVES:
+		var dot = (cave - pivot).rotated(- g.yaw) * 1.5
+		if dot.length() < 88: draw_rect(Rect2(radar + dot - Vector2(5, 5), Vector2(10, 10)), Color("96ccae"))
+	for tr in g.trails:
+		var dot = (tr[0] - pivot).rotated(- g.yaw) * 1.5
+		if dot.length() < 89: draw_circle(radar + dot, 2, Color("c34c43"))
+	for i in g.total:
+		if i == g.watchers: continue
+		var v = g.creatures[i]
+		var d = (v.p - pivot).rotated(- g.yaw)
+		if v.ping > g.clock and v.signal.distance_to(pivot) < 100:
+			var dot = (v.signal - pivot).rotated(- g.yaw) * 1.5
+			text("X", radar.x + dot.limit_length(80).x, radar.y + dot.limit_length(80).y + 7, 24, ORANGE, font, true)
+		if v.dead > 0 or v.hidden: continue
+		var dist = d.length()
+		if dist < 38:
+			var angle = snappedf(d.angle(), PI / 4.0)
+			draw_arc(radar, 86, angle - 0.38, angle + 0.38, 16, Color("ff4940") if i == g.fake and !spec else ORANGE, 6, true)
+		if v.speed > 0.3 and dist < (55 if v.speed > 7 else 22) * (0.55 if g.downpour else 1.0):
+			var foot = radar + (d * 1.5).limit_length(78)
+			draw_line(foot - Vector2(3, 5), foot - Vector2(3, 0), CREAM, 4)
+			draw_line(foot + Vector2(3, 0), foot + Vector2(3, 5), CREAM, 4)
+	draw_circle(radar, 5, Color("75fff2"))
+	if pivot.length() > g.zone_radius() - 10:
+		var to_center = (- pivot).rotated(- g.yaw).normalized()
+		draw_line(radar, radar + to_center * 35, Color.CYAN, 4)
+		text("MOVE IN", w - 160, 260, 23, ORANGE, font, true)
+	ring(Vector2(w - 325, 66), 37, "II")
+	var joy = Vector2(185, h - 155)
+	ring(joy, 99, "")
+	draw_circle(joy + g.stick * 65, 39, Color("ffffffba"))
+	ring(Vector2(w - 162, h - 154), 82, "NEXT" if spec else "BITE", true)
+	if g.mine == g.fake and !spec: ring(Vector2(w - 336, h - 109), 61, "DECOY" if g.hero.skill <= 0 else str(ceili(g.hero.skill)) + "s")
+	ring(Vector2(w - 237, h - 310), 57, "RUN", g.sprint)
+	ring(Vector2(w - 99, h - 310), 55, str(g.zoom) + "x", g.menu or g.zoom > 1)
+	if g.zoom > 1:
+		ring(Vector2(w - 388, h - 310), 51, "RESET")
+		for i in 4:
+			var line = Vector2.RIGHT.rotated(i * PI * 0.5)
+			draw_line(size * 0.5 + line * 12, size * 0.5 + line * 34, Color("ffffffcc"), 2)
+		var dist = 999.0
+		for v in g.creatures:
+			if v.obj == g.hero.obj or !v.obj.visible or g.cam.is_position_behind(v.obj.position): continue
+			var loc = g.cam.unproject_position(v.obj.position + Vector3.UP * 1.55 * v.size)
+			if loc.distance_to(size * 0.5) < min(155.0, 36.0 + g.sight * 32.0): dist = min(dist, v.p.distance_to(g.hero.p))
+		if dist < 999.0: text(str(roundi(dist)) + " m", w * 0.5, h * 0.5 + 73, 24, CREAM, font, true)
+	if g.menu:
+		for i in 8: button("level" + str(i + 1), str(i + 1) + "x", w * 0.5 - 360 + 90 * i, h - 221, 84, g.zoom == i + 1)
+	if g.hero.cd > 0:
+		draw_arc(Vector2(w - 162, h - 154), 88, - PI / 2, - PI / 2 + TAU * (1.0 - g.hero.cd / 0.84), 54, ORANGE, 5, true)
+	if g.impact > 0:
+		for i in 4:
+			var dir = Vector2.ONE.rotated(i * PI / 2)
+			draw_line(size * 0.5 + dir * 6, size * 0.5 + dir * 17, ORANGE, 4)
+		text(g.damage_text, w * 0.5 + 39, h * 0.5 - 55 + g.impact * 135, 34, ORANGE)
+	else: draw_arc(size * 0.5, 5, 0, TAU, 24, CREAM, 2)
+
+func move(p):
+	game.stick = ((p - Vector2(185, size.y - 155)) / 72).limit_length()
+
+func press(id, p):
+	var g = game
+	var w = size.x
+	var h = size.y
+	if g.state != "hunt":
+		for key in buttons:
+			if !buttons[key].has_point(p): continue
+			g.info = ""
+			match key:
+				"home": g.drop_room()
+				"solo": g.change("pick")
+				"land":
+					if g.net:
+						if g.host:
+							g.roster[1] = g.entry()
+							g.sync()
+						else: g.send(1, ["zone", g.area])
+						g.change("lobby")
+					else: g.launch()
+				"time":
+					g.minutes = g.minutes % 30 + 10
+					if g.host: g.sync()
+				"role": g.choice = (g.choice + 1) % 3
+				"rename":
+					var n = fields[0].text.strip_edges()
+					if g.valid_name(n):
+						g.nick = n
+						g.save()
+						g.change("home")
+					else: g.info = "Enter a display name"
+				"create": g.open_room()
+				"connect": g.join_room(g.address, fields[2].text.strip_edges())
+				"browse": g.browse()
+				"more": g.page = (g.page + 1) % ceili(g.found.size() / 4.0)
+				"scan": g.camera()
+				"lock": g.lock_room()
+				"friends":
+					g.stop_radio()
+					g.change("friends")
+				"play":
+					if g.roster.size() >= 5: g.launch()
+					else: g.info = "Need 5 players"
+				"resume": g.change("hunt")
+				"quality":
+					g.hd = !g.hd
+					g.set_hd()
+					g.save()
+				"sound":
+					g.sound = !g.sound
+					g.save()
+					g.fx("pulse")
+				_:
+					if key.begins_with("near"):
+						var code = key.substr(4)
+						if g.found.has(code):
+							g.address = g.found[code][0]
+							g.room_id = code
+							g.stop_radio()
+							g.change("join")
+					elif key.begins_with("yes"): g.decide(int(key.substr(3)), true)
+					elif key.begins_with("no"): g.decide(int(key.substr(2)), false)
+					elif key.begins_with("kick"): g.kick(int(key.substr(4)))
+					elif key.begins_with("buy"):
+						var i = int(key.right(1))
+						if i not in g.owned and g.coins >= g.COST[i]:
+							g.coins -= g.COST[i]
+							g.owned.append(i)
+						if i in g.owned:
+							g.skin_id = i
+							g.save()
+						else: g.info = "Earn more coins in a match"
+					elif key.begins_with("loc") or key.begins_with("area"): g.area = int(key.right(1))
+					else: g.change(key)
+			queue_redraw()
+			return
+		return
+	if g.menu:
+		g.menu = false
+		for i in 8:
+			if Rect2(w * 0.5 - 360 + 90 * i, h - 225, 88, 84).has_point(p):
+				if g.zoom == 1 and i > 0: g.aim_pitch = 0.2
+				g.zoom = i + 1
+				return
+		if p.distance_to(Vector2(w - 99, h - 310)) < 65: return
+	if p.distance_to(Vector2(w - 325, 66)) < 52: g.change("pause")
+	elif g.hero.dead > 0: return
+	elif p.distance_to(Vector2(w - 99, h - 310)) < 65: g.menu = true
+	elif g.zoom > 1 and p.distance_to(Vector2(w - 388, h - 310)) < 62:
+		g.zoom = 1
+		g.aim_pitch = 0.17
+	elif p.distance_to(Vector2(w - 162, h - 154)) < 95:
+		if g.mine != g.watchers:
+			g.spectate()
+			return
+		g.touch[id] = "bite"
+		g.attack()
+	elif p.distance_to(Vector2(w - 336, h - 109)) < 76: g.trick_time = 0.2
+	elif p.distance_to(Vector2(w - 237, h - 310)) < 72: g.sprint = !g.sprint
+	elif p.x < w * 0.42 and p.y > h * 0.4:
+		g.touch[id] = "move"
+		move(p)
+	else: g.touch[id] = "look"
