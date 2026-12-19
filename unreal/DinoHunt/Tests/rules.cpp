@@ -1,6 +1,10 @@
 #include "../Source/DinoHunt/HuntRules.h"
 #include <cassert>
 int main(){
+ assert(FHuntPose::Sample(.19,0,0).Jaw>.99);
+ auto Hit=FHuntPose::Sample(.31,1.57,1);
+ assert(Hit.Jaw<.001 && Hit.Lunge>.99 && Hit.Swing>22 && Hit.Bounce>3);
+ assert(FHuntPose::Sample(.84,0,0).Lunge==0);
  FHuntRules R;
  assert(R.Scan()&&!R.Scan());
  assert(R.Bite()&&!R.Bite());

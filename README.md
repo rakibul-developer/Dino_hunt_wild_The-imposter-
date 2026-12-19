@@ -1,12 +1,18 @@
 # Dino_hunt_wild_The-imposter-
 
-Dino Hunt Wild 0.7 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
+Dino Hunt Wild 0.8 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
+
+## Android 0.8 test build
+
+This is a separate installation (com.codexzo.dinohunt.wild80) with a fresh local profile. Keep 0.7 installed to retain previous coins. The test APK uses the previous Android runtime and QR bridge with newly exported 4.8 game resources and a separate test signature. A clean SDK build is described below.
+
+On the home screen tap SMOOTH to cycle through BALANCED, HD and back. Smooth uses a terrain shade map and adaptive resolution. Balanced adds short-range shadows. Both target 30 FPS. HD raises the cap to 60 and adds 2x MSAA. These are caps, not phone benchmarks. Bite contact at 310 ms drives the jaw close, with third-person recoil on a hit. Rain affects ground reflectivity and wind.
 
 ## Play
 
 - **Solo + Bots** lets you select a drop location, role and match length.
 - **Play With Friends** supports 2–10 players (including the host) on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
-- Use version 0.7 on every device. Multiple hosts can run independent rooms on the same network. Each uses a pair of UDP ports in 24751–24770. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
+- Use version 0.8 on every device. Multiple hosts can run independent rooms on the same network. Each uses a pair of UDP ports in 24751–24770. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
 - The creator is the **Host / Admin**. Under **Settings** choose a room name, six-digit PIN and player limit including the host. You can start at two players without filling all seats. Names must be unique within the room, including pending requests. Changing the PIN invalidates pending requests and updates the QR invite.
 - Each player sees their own drop selection. The host device processes all drops to run the simulation. The game sends live positions once play starts. This is a trusted LAN game, not protection against modified clients.
 - **Normal** uses the host’s chosen skin for everyone. **Player Colors** assigns distinct colors to human players and gray to AI. **Bite Names** optionally shows a three-second attacker and target label to those two players. Spectators can cycle through surviving players with **Next**.
@@ -32,9 +38,11 @@ cd godot
 godot --headless --import
 godot --headless -s ../tests/smoke.gd
 godot --headless -s ../tests/rooms.gd
+godot --headless -s ../tests/capacity.gd
+godot --headless -s ../tests/visual.gd
 ```
 
-Look for a PASS in both runs. The rooms test runs two independent matches on loopback and checks admission, modes, private labels and spectating. The test starts a solo session, checks lobby admission and minimum player count, runs a three-player loopback match and checks the final hit and reward.
+Check for PASS in all four runs. The visual test checks state and timing without a GPU. The rooms test runs two independent matches on loopback and checks admission, modes, private labels and spectating. The smoke test starts a solo session, checks lobby admission and minimum player count, runs a three-player loopback match and checks the final hit and reward.
 
 ## Build Android
 

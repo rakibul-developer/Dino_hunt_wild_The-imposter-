@@ -87,7 +87,7 @@ func _draw():
 			button("solo", "SOLO + BOTS", l + 296, h * 0.655, 207)
 			button("shop", "SKINS", l + 517, h * 0.655, 135)
 			button("help", "RULES", l, h - 105, 140)
-			button("quality", "HD" if g.hd else "SMOOTH", w - 346, h - 106, 132)
+			button("quality", g.PRESETS[g.quality], w - 394, h - 106, 180)
 			button("sound", "SFX ON" if g.sound else "SFX OFF", w - 200, h - 106, 135)
 			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("061317ed"))
@@ -397,8 +397,8 @@ func press(id, p):
 					else: g.info = "Need %d players" % g.MIN_PLAYERS
 				"resume": g.change("hunt")
 				"quality":
-					g.hd = !g.hd
-					g.set_hd()
+					g.quality = (g.quality + 1) % g.PRESETS.size()
+					g.apply_quality()
 					g.save()
 				"sound":
 					g.sound = !g.sound

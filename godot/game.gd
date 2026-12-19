@@ -16,7 +16,8 @@ var aim_yaw = 0.0
 var aim_pitch = 0.17
 var focus_y = 0.0
 var blockers = {}
-var hd = false
+const PRESETS = ["SMOOTH", "BALANCED", "HD"]
+var quality = 0
 var nearby = AudioStreamPlayer3D.new()
 var next_call = 0.0
 var clips = {}
@@ -37,7 +38,7 @@ func _ready():
 	randomize()
 	prefs.load("user://hunt.cfg")
 	wins = prefs.get_value("game", "wins", 0)
-	hd = prefs.get_value("game", "hd", false)
+	quality = clampi(int(prefs.get_value("game", "quality", 0)), 0, 2)
 	sound = prefs.get_value("game", "sound", true)
 	profile()
 	var day = Time.get_date_string_from_system()
@@ -77,7 +78,7 @@ func _ready():
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.game = self
 	hud.make_inputs()
-	set_hd()
+	apply_quality()
 
 func add_block(p, r):
 	var key = Vector2i((p / 5).floor())
@@ -96,17 +97,22 @@ func avoid(v):
 				if delta.length_squared() < r.z * r.z:
 					v.p = pos + (delta.normalized() if delta.length_squared() > 1e-05 else Vector2.UP) * r.z
 
-func set_hd():
-	sun.shadow_enabled = hd
-	auto_scale = 0.93 if hd else 0.77
+func apply_quality():
+	sun.shadow_enabled = quality > 0
+	sun.directional_shadow_max_distance = 36.0 if quality == 2 else 18.0
+	sun.shadow_normal_bias = 1.1
+	monitor = 0.0
+	auto_scale = [0.74, 0.84, 0.96][quality]
+	trail.set_shader_parameter("baked_strength", 1.0 if quality == 0 else 0.38)
+	for m in cover: m.set_shader_parameter("gust", 2.2 if downpour else 1.0)
 	get_viewport().scaling_3d_scale = auto_scale
-	Engine.max_fps = 60 if hd else 30
-	get_viewport().msaa_3d = Viewport.MSAA_2X if hd else Viewport.MSAA_DISABLED
+	Engine.max_fps = 60 if quality == 2 else 30
+	get_viewport().msaa_3d = Viewport.MSAA_2X if quality == 2 else Viewport.MSAA_DISABLED
 
 func save():
 	store_profile()
 	prefs.set_value("game", "wins", wins)
-	prefs.set_value("game", "hd", hd)
+	prefs.set_value("game", "quality", quality)
 	prefs.set_value("game", "sound", sound)
 	prefs.save("user://hunt.cfg")
 
@@ -160,6 +166,12 @@ func update_view(dt = 0.1):
 		arm += Vector3.UP * 6.0
 		target = base
 	var axis = - back * cos(pitch - 0.17) - Vector3.UP * sin(pitch - 0.17)
+	# Keep the reticle steady while scoped. Recoil starts on confirmed contact.
+	var recoil = clampf(impact / 0.33, 0.0, 1.0)
+	var kick = sin((1.0 - recoil) * TAU * 1.5) * recoil * recoil
+	arm += right * (0.038 * hero.motion * sin(hero.phase) + kick * 0.054)
+	arm += Vector3.UP * (0.031 * hero.motion * cos(hero.phase * 2.0) + kick * 0.10)
+	arm += back * kick * 0.18
 	cam.position = arm.lerp(eye, scoped)
 	cam.position.y = max(cam.position.y, height(cam.position.x, cam.position.z) + 1.55)
 	if den(hero.p): cam.position.y = min(cam.position.y, 4.0)
@@ -507,10 +519,10 @@ func _process(dt):
 	poll_room(dt)
 	if !running or (state == "pause" and !net): return
 	monitor += dt
-	if monitor > 3.0 and clock > 3.0 and !hd:
+	if monitor > 3.0 and clock > 3.0 and quality < 2:
 		monitor = 0.0
 		var fps = Engine.get_frames_per_second()
-		var res = clamp(auto_scale + (- 0.06 if fps < 26 else 0.03 if fps >= 30 else 0.0), 0.59, 0.77)
+		var res = clamp(auto_scale + (- 0.06 if fps < 26 else 0.03 if fps >= 30 else 0.0), 0.59 if quality == 0 else 0.70, 0.74 if quality == 0 else 0.84)
 		if abs(res - auto_scale) > 0.01:
 			auto_scale = res
 			get_viewport().scaling_3d_scale = res
@@ -553,9 +565,14 @@ func _process(dt):
 	points = me.score
 	if hero.dead > 0: spectate()
 	perimeter.scale = Vector3(zone_radius(), 1, zone_radius())
-	downpour = fmod(clock, 150.0) > 121.0
+	var rain = fmod(clock, 150.0) > 121.0
+	if rain != downpour:
+		downpour = rain
+		for m in cover: m.set_shader_parameter("gust", 2.2 if rain else 1.0)
+		trail.set_shader_parameter("rain", 1.0 if rain else 0.0)
 	var night = pow(sin(PI * clock / (minutes * 60.0)), 4)
 	sun.light_energy = 0.94 - night * 0.62 - (0.12 if downpour else 0.0)
+	climate.fog_light_color = Color("899ba3") if downpour else Color("b8c5b9").lerp(Color("44586c"), night)
 	climate.fog_density = 0.021 if downpour else 0.0095
 	climate.ambient_light_energy = 0.39 - night * 0.15 if mine != fake else 0.39
 	if sound and clock > next_call and !nearby.playing:

@@ -1,5 +1,7 @@
 #include "HuntMode.h"
 #include "InputCoreTypes.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -28,6 +30,12 @@ AHuntPawn::AHuntPawn(){
  Body->SetupAttachment(RootComponent);
  Jaw=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mandible"));
  Jaw->SetupAttachment(Body);
+ LeftLeg=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("LeftLeg"));
+ RightLeg=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RightLeg"));
+ LeftLeg->SetupAttachment(Body);
+ RightLeg->SetupAttachment(Body);
+ Forest=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Forest"));
+ Forest->SetupAttachment(RootComponent);
  Target=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mimic"));
  Target->SetupAttachment(RootComponent);
  Lens=CreateDefaultSubobject<UCameraComponent>(TEXT("Lens"));
@@ -43,7 +51,7 @@ void AHuntPawn::BuildRex(){
  TArray<float> Data;
  Data.SetNumUninitialized(8*N);
  FMemory::Memcpy(Data.GetData(),Raw.GetData()+8,32*N);
- TArray<int32> All,Top,Lower;
+ TArray<int32> All,Top,Lower,Left,Right;
  All.SetNumUninitialized(L);
  FMemory::Memcpy(All.GetData(),Raw.GetData()+8+32*N,4*L);
  TArray<FVector> P,Normals,Local;
@@ -63,25 +71,72 @@ void AHuntPawn::BuildRex(){
  for(int32 I=0;I<L;I+=3){
   for(int32 J=0;J<3;J++)if(!P.IsValidIndex(All[I+J]))return;
   int32 Tag=int32(Data[6*N+2*All[I]]);
-  auto& Group=(Tag==1||Tag==6||Tag==8)?Lower:Top;
+  auto& Group=(Tag==2||Tag==7)?(P[All[I]].Y<0?Left:Right):
+              (Tag==1||Tag==6||Tag==8)?Lower:Top;
   Group.Append(All.GetData()+I,3);
  }
  Body->CreateMeshSection(0,P,Top,Normals,UV,Colors,Tangents,false);
  Jaw->CreateMeshSection(0,Local,Lower,Normals,UV,Colors,Tangents,false);
  Jaw->SetRelativeLocation(Pivot);
+ const FVector Hip(0,0,155);
+ for(int32 I=0;I<N;++I)Local[I]=P[I]-Hip;
+ LeftLeg->CreateMeshSection(0,Local,Left,Normals,UV,Colors,Tangents,false);
+ RightLeg->CreateMeshSection(0,Local,Right,Normals,UV,Colors,Tangents,false);
+ LeftLeg->SetRelativeLocation(Hip);
+ RightLeg->SetRelativeLocation(Hip);
  Target->CreateMeshSection(0,P,All,Normals,UV,Colors,Tangents,false);
  if(auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Generated/Hide.Hide"))){
-  Body->SetMaterial(0,Mat); Jaw->SetMaterial(0,Mat); Target->SetMaterial(0,Mat);
+  LeftLeg->SetMaterial(0,Mat); RightLeg->SetMaterial(0,Mat); Body->SetMaterial(0,Mat); Jaw->SetMaterial(0,Mat); Target->SetMaterial(0,Mat);
  }
 }
 void AHuntPawn::PlayCue(const TCHAR* Id){
  FString Path=FString::Printf(TEXT("/Game/Generated/%s.%s"),Id,Id);
  if(auto* Clip=LoadObject<USoundWave>(nullptr,*Path))UGameplayStatics::PlaySound2D(this,Clip,.6f);
 }
+void AHuntPawn::BuildForest(){
+ Forest->SetAbsolute(true,true,true);
+ Forest->SetWorldTransform(FTransform::Identity);
+ Forest->SetCastShadow(false);
+ FRandomStream Rng(59381);
+ for(int32 Layer=0;Layer<2;++Layer){
+  auto* Mat=LoadObject<UMaterialInterface>(nullptr,Layer?
+    TEXT("/Game/Generated/Ferns.Ferns"):TEXT("/Game/Generated/Trees.Trees"));
+  if(!Mat)continue;
+  TArray<FVector> P,Normals;
+  TArray<FVector2D> UV;
+  TArray<int32> Indices;
+  TArray<FColor> Colors;
+  TArray<FProcMeshTangent> Tangents;
+  for(int32 I=0;I<(Layer?440:125);++I){
+   const FVector Base(Rng.FRandRange(-5800,5800),Rng.FRandRange(-5800,5800),-5);
+   if(Base.X>-1100 && Base.X<2500 && FMath::Abs(Base.Y)<940)continue;
+   const float H=Rng.FRandRange(.65f,1.2f)*(Layer?108:1220);
+   const float Angle=Rng.FRandRange(0,180);
+   for(int32 K=0;K<2;++K){
+    const FVector Side=FRotator(0,Angle+90*K,0).Vector()*H*(Layer?.82:.48);
+    const int32 First=P.Num();
+    for(int32 J=0;J<4;++J){
+     P.Add(Base+(J%2?Side:-Side)+FVector::UpVector*(J<2?H:0));
+     UV.Add(FVector2D(J%2,J/2));
+     Normals.Add(FVector::UpVector);
+    }
+    for(int32 J : {0,2,1,1,2,3})Indices.Add(First+J);
+   }
+  }
+  Forest->CreateMeshSection(Layer,P,Indices,Normals,UV,Colors,Tangents,false);
+  Forest->SetMaterial(Layer,Mat);
+ }
+ if(auto* Fog=GetWorld()->SpawnActor<AExponentialHeightFog>()){
+  Fog->GetComponent()->SetMobility(EComponentMobility::Movable);
+  Fog->GetComponent()->SetFogDensity(.034f);
+  Fog->GetComponent()->SetStartDistance(850.f);
+ }
+}
 void AHuntPawn::BeginPlay(){
  Super::BeginPlay();
  SetActorLocation(FVector::ZeroVector);
  BuildRex();
+ BuildForest();
  Target->SetAbsolute(true,true,true);
  Target->SetWorldScale3D(FVector(.76));
  auto* Ground=GetWorld()->SpawnActor<AStaticMeshActor>();
@@ -95,6 +150,7 @@ void AHuntPawn::BeginPlay(){
  }
  if(auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>()){
   Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+  Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f,.88f,.72f));
   Sun->SetActorRotation(FRotator(-47,30,0));
  }
  PlayCue(TEXT("roar"));
@@ -146,14 +202,23 @@ void AHuntPawn::Tick(float Dt){
  if(Hit&&Rules.Bite())PlayCue(TEXT("bite"));
  const FVector Gap=Prey-GetActorLocation();
  Range=Gap.Size();
- if(Rules.Tick(Dt,Range,FVector::DotProduct(Facing.Vector(),Gap.GetSafeNormal())))PlayCue(TEXT("snap"));
+ Impact=FMath::Max(0.,Impact-Dt);
+ if(Rules.Tick(Dt,Range,FVector::DotProduct(Facing.Vector(),Gap.GetSafeNormal()))){
+  PlayCue(TEXT("snap"));
+  Impact=.28;
+ }
  const double Age=Rules.Time-Rules.Ready+.84;
- const double Open=Age<.31?FMath::Sin(PI*Age/.31):0.;
- Jaw->SetRelativeRotation(FRotator(-38*Open,0,0));
- Body->SetRelativeLocation(Facing.Vector()*(Age<.55?51*FMath::Square(FMath::Sin(PI*Age/.55)):0.));
+ Motion+=(Move.Size()-Motion)*(1.-FMath::Exp(-11.*Dt));
+ Phase+=Move.Size()*Dt*10.;
+ const auto Pose=FHuntPose::Sample(Age,Phase,Motion);
+ Jaw->SetRelativeRotation(FRotator(-38*Pose.Jaw,0,0));
+ LeftLeg->SetRelativeRotation(FRotator(Pose.Swing,0,0));
+ RightLeg->SetRelativeRotation(FRotator(-Pose.Swing,0,0));
+ Body->SetRelativeLocation(Facing.Vector()*(48*Pose.Lunge)+FVector(0,0,Pose.Bounce+1.6*FMath::Sin(T*2.7)));
+ const double Kick=Impact*Impact*125*FMath::Sin(Impact*34);
  Body->SetVisibility(Rules.Zoom==1,true);
  Lens->SetRelativeRotation(FRotator(Pitch,Heading,0));
- Lens->SetRelativeLocation(Rules.Zoom==1?Facing.RotateVector(FVector(-770,115,365)):FVector(0,0,205));
+ Lens->SetRelativeLocation(Rules.Zoom==1?Facing.RotateVector(FVector(-770-Kick,115,365+Kick+Pose.Bounce*.5)):FVector(0,0,205));
  Lens->SetFieldOfView(FMath::FInterpTo(Lens->FieldOfView,Rules.Fov(),Dt,15));
 }
 void AHuntHUD::DrawHUD(){

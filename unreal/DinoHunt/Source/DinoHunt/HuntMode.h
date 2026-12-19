@@ -35,6 +35,11 @@ private:
  UPROPERTY() TObjectPtr<UProceduralMeshComponent> Jaw;
  UPROPERTY() TObjectPtr<UProceduralMeshComponent> Target;
  FVector LastFinger=FVector::ZeroVector;
+ UPROPERTY() TObjectPtr<UProceduralMeshComponent> LeftLeg;
+ UPROPERTY() TObjectPtr<UProceduralMeshComponent> RightLeg;
+ UPROPERTY() TObjectPtr<UProceduralMeshComponent> Forest;
+ double Phase=0, Motion=0, Impact=0;
+ void BuildForest();
  float Heading=0, Pitch=-12;
  bool Holding=false;
  void BuildRex();

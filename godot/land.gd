@@ -14,6 +14,7 @@ func thicket(p):
 	return false
 var sun = DirectionalLight3D.new()
 var cover = []
+var trail = ShaderMaterial.new()
 var sight = 1.0
 var palms = []
 var rocks = []
@@ -123,7 +124,6 @@ func setup():
 	data[Mesh.ARRAY_VERTEX] = points
 	var mesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	var trail = ShaderMaterial.new()
 	trail.shader = load("res://path.gdshader")
 	trail.set_shader_parameter("soil", load("res://art/soil.jpg"))
 	trail.set_shader_parameter("grass", load("res://art/moss.png"))
@@ -189,8 +189,28 @@ func setup():
 				rocks.append(Vector3(pt.x, pt.y, 2.1))
 		for i in [-5, 0, 5]:
 			place(self, boulder(), stone, Vector3(c.x, 6.6, c.y + i), Vector3(16, 4, 10))
+	# A low-cost overhead occlusion map from the actual tree and rock locations.
+	var canopy = Image.create(512, 512, false, Image.FORMAT_R8)
+	canopy.fill(Color.WHITE)
+	for tree in palms:
+		stamp(canopy, Vector2(tree.x, tree.z) + Vector2(2.5, 3.2), 5.7, 0.53)
+		stamp(canopy, Vector2(tree.x, tree.z), 1.7, 0.40)
+	for rock in rocks:
+		stamp(canopy, Vector2(rock.x, rock.y), rock.z * 2.0, 0.30)
+	canopy.generate_mipmaps()
+	trail.set_shader_parameter("occlusion", ImageTexture.create_from_image(canopy))
 	load_rex(rex, "rex")
 	load_rex(distant, "far")
+
+func stamp(img, center, radius, darkest):
+	var c = (center / 330.0 + Vector2.ONE * 0.5) * 512.0
+	var r = radius * 512.0 / 330.0
+	for y in range(maxi(0, floori(c.y - r)), mini(512, ceili(c.y + r))):
+		for x in range(maxi(0, floori(c.x - r)), mini(512, ceili(c.x + r))):
+			var dist = c.distance_squared_to(Vector2(x, y)) / (r * r)
+			if dist >= 1.0: continue
+			var value = lerpf(darkest, 1.0, smoothstep(0.0, 1.0, dist))
+			if value < img.get_pixel(x, y).r: img.set_pixel(x, y, Color(value, 0, 0))
 
 func boulder():
 	var data = sphere.get_mesh_arrays()
@@ -295,14 +315,18 @@ func animate(v, dt, t):
 	var rear = v.p - slope
 	d.rotation.y = - v.dir
 	d.rotation.x = atan((height(front.x, front.y) - height(rear.x, rear.y)) / 1.8) * 0.72
-	d.rotation.z = fall * 1.52 + v.flinch * 0.17
+	d.rotation.z = smoothstep(0.0, 1.0, fall) * 1.52 + v.flinch * 0.17
 	d.scale = Vector3.ONE * v.size
 	var elapsed = 0.84 - v.cd
-	var jaw = smoothstep(0.02, 0.23, elapsed) * (1 - smoothstep(0.235, 0.31, elapsed))
+	var jaw = smoothstep(0.015, 0.19, elapsed) * (1 - smoothstep(0.226, 0.31, elapsed))
 	var lunge = smoothstep(0.09, 0.3, elapsed) * (1 - smoothstep(0.39, 0.73, elapsed))
 	if d == hero.obj and t < 2.7 and v.cd <= 0: jaw = max(jaw, sin(PI * t / 2.7) * (0.62 + 0.12 * sin(14 * t)))
 	var red = 0.0
-	d.material_override.set_shader_parameter("pose", Vector4(v.phase, v.motion, jaw, lunge))
+	var alive = 1.0 - fall
+	var brace = smoothstep(0.0, 0.12, elapsed) * (1.0 - smoothstep(0.12, 0.25, elapsed))
+	d.rotation.x += (0.046 * brace - 0.055 * lunge + 0.09 * v.flinch) * alive
+	d.position += Vector3(slope.x, 0, slope.y) * (0.24 * lunge - 0.12 * brace) * v.size * alive
+	d.material_override.set_shader_parameter("pose", Vector4(v.phase, v.motion * alive, jaw * alive, lunge * alive))
 	d.material_override.set_shader_parameter("reaction", Vector4(t, v.flinch, v.drop, red))
 var mimic_ref
 var sense_active = false

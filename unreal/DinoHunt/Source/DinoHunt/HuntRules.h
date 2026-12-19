@@ -1,5 +1,18 @@
 #pragma once
 #include <cmath>
+struct FHuntPose {
+ double Jaw, Lunge, Swing, Bounce;
+ static double Ramp(double X) {
+  if(X<=0)return 0;
+  if(X>=1)return 1;
+  return X*X*(3-2*X);
+ }
+ static FHuntPose Sample(double Age,double Phase,double Speed) {
+  return {Ramp(Age/.19)*(1-Ramp((Age-.226)/.084)),
+          Ramp((Age-.09)/.21)*(1-Ramp((Age-.39)/.34)),
+          23*std::sin(Phase)*Speed,4*std::abs(std::sin(Phase))*Speed};
+ }
+};
 struct FHuntRules {
  int Hp=174, Zoom=1;
  double Time=0, Ready=0, Contact=-1, Reveal=0, NextScan=0;
