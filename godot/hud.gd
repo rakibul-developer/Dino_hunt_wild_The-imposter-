@@ -25,6 +25,7 @@ func ring(p, r, s, active = false):
 	draw_circle(p, r, Color("e76718d9") if active else Color("08151cb8"))
 	draw_arc(p, r, 0, TAU, 64, CREAM, 2, true)
 	text(s, p.x, p.y + 9, 26, CREAM, font, true)
+var picking = false
 var fields = []
 var seats = 10
 var colors = false
@@ -59,6 +60,7 @@ func form(s):
 		seats = game.capacity if game.host else 10
 		colors = game.distinct
 		names = game.reveal
+		picking = game.allow_pick
 
 func _draw():
 	if !game: return
@@ -91,7 +93,7 @@ func _draw():
 			button("sound", "SFX ON" if g.sound else "SFX OFF", w - 200, h - 106, 135)
 			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("061317ed"))
-		var headings = {"settings": "ROOM SETTINGS" if g.host else "CREATE ROOM", "profile": "YOUR PROFILE", "friends": "PRIVATE ROOM", "join": "JOIN ROOM", "joining": "AWAITING HOST" if g.waiting else "CONNECTING...", "browse": "NEARBY ROOMS", "showqr": "PRIVATE INVITE", "requests": "JOIN REQUESTS", "lobby": "BASE CAMP", "pick": "CHOOSE YOUR DROP", "shop": "DINO SKINS", "help": "FIELD GUIDE", "pause": "MATCH LIVE" if g.net else "PAUSED", "win": "WINNER WINNER DINO DINNER!" if g.mine != g.fake else "THE LAST PREDATOR", "loss": "HUNT OVER"}
+		var headings = {"dragons": "CHOOSE YOUR DRAGON", "settings": "ROOM SETTINGS" if g.host else "CREATE ROOM", "profile": "YOUR PROFILE", "friends": "PRIVATE ROOM", "join": "JOIN ROOM", "joining": "AWAITING HOST" if g.waiting else "CONNECTING...", "browse": "NEARBY ROOMS", "showqr": "PRIVATE INVITE", "requests": "JOIN REQUESTS", "lobby": "BASE CAMP", "pick": "CHOOSE YOUR DROP", "shop": "DINO SKINS", "help": "FIELD GUIDE", "pause": "MATCH LIVE" if g.net else "PAUSED", "win": "WINNER WINNER DINO DINNER!" if g.mine != g.fake else "THE LAST PREDATOR", "loss": "HUNT OVER"}
 		text(headings.get(g.state, "DINO HUNT"), x, 99, 53, ORANGE, title, true)
 		var back = "home"
 		match g.state:
@@ -110,7 +112,8 @@ func _draw():
 				button("names", "BITE NAMES   ON" if names else "BITE NAMES   OFF", x + 17, 353, 377, names)
 				text("Unique player colors, gray wildlife" if colors else "Everyone shares one color", x - 205, 462, 22, CREAM, font, true)
 				text("Only the pair sees names for 3s" if names else "Bites keep names private", x + 206, 462, 22, CREAM, font, true)
-				button("apply", "SAVE CHANGES" if g.host else "CREATE ROOM", x - 172, 515, 344, true)
+				button("permit", "DRAGONS   /   CHOOSE" if picking else "DRAGONS   /   RANDOM", x - 394, 515, 377, picking)
+				button("apply", "SAVE CHANGES" if g.host else "CREATE ROOM", x + 17, 515, 377, true)
 			"profile", "join":
 				fields[2].size = Vector2(510, 70)
 				for i in 3: fields[i].position = Vector2(x - 255, 154 + max(0, i - 1) * 86)
@@ -185,15 +188,29 @@ func _draw():
 						text("KICK", left + 431, top + 30, 20, ORANGE)
 						buttons["kick" + str(peer)] = Rect2(left + 417, top, 71, 44)
 					j += 1
-				button("pick", "DROP   " + g.ZONES[g.area], x - 476, 490, 277)
+				button("pick", "DROP   " + g.ZONES[g.area], x - 554, 490, 247)
+				if g.allow_pick: button("dragons", g.DRAGONS[g.dragon_pick] if g.dragon_pick >= 0 else "DRAGON", x - 295, 490, 176, true)
+				else: text("RANDOM DRAGON", x - 207, 534, 21, CREAM, font, true)
 				if g.host:
 					button("showqr", "SHOW QR", x - 337, h - 104, 193)
 					button("requests", "REQUESTS   " + str(g.queue.size()), x - 128, h - 104, 246, !g.queue.is_empty())
 					button("lock", "UNLOCK" if g.locked else "LOCK", x + 134, h - 104, 200)
-					button("settings", "SETTINGS", x - 187, 490, 197)
-					button("time", str(g.minutes) + " MIN", x + 22, 490, 147)
-					button("play", "START MATCH", x + 181, 490, 295, g.roster.size() >= g.MIN_PLAYERS)
+					button("settings", "SETTINGS", x - 107, 490, 169)
+					button("time", str(g.minutes) + " MIN", x + 74, 490, 135)
+					button("play", "START MATCH", x + 221, 490, 272, g.roster.size() >= g.MIN_PLAYERS)
 				else: text("Waiting for the host", x + 98, 539, 30, CREAM, font, true)
+			"dragons":
+				back = "lobby" if g.net else "pick"
+				for i in g.DRAGONS.size():
+					var left = x - 501 + (i % 2) * 513
+					var top = 136 + int(i / 2) * 90
+					var rect = Rect2(left, top, 489, 76)
+					buttons["type" + str(i)] = rect
+					draw_rect(rect, Color("23564e") if g.dragon_pick == i else INK)
+					draw_rect(rect, ORANGE if g.dragon_pick == i else Color("67847a"), false, 2)
+					text(g.DRAGONS[i], left + 18, top + 49, 31, ORANGE, title)
+					text(g.TRAITS[i], left + 156, top + 47, 24)
+				button("random_dragon", "RANDOM", x - 130, 610, 260, g.dragon_pick == -1)
 			"pick":
 				var origin = Vector2(x - 215, y + 19)
 				draw_circle(origin, 229, Color("214135"))
@@ -212,7 +229,8 @@ func _draw():
 				if !g.net:
 					button("role", ["RANDOM ROLE", "HUNTER", "FAKE DINO"][g.choice], x + 89, 416, 239)
 					button("time", str(g.minutes) + " MIN", x + 342, 416, 157)
-					button("solo_colors", "PLAYER COLORS" if g.distinct else "NORMAL", x + 89, 602, 410, g.distinct)
+					button("solo_colors", "COLORS" if g.distinct else "NORMAL", x + 89, 602, 155, g.distinct)
+					button("dragons", g.DRAGONS[g.dragon_pick] if g.dragon_pick >= 0 else "DRAGON  /  ?", x + 256, 602, 243, true)
 				else: back = "lobby"
 				button("land", "CONFIRM DROP" if g.net else "START SOLO", x + 89, 509, 410, true)
 			"shop":
@@ -225,7 +243,7 @@ func _draw():
 					text(g.SKINS[i], left + 98, top + 55, 28)
 					button("buy" + str(i), "EQUIPPED" if g.skin_id == i else "EQUIP" if i in g.owned else "BUY   " + str(g.COST[i]), left + 9, top + 81, 272, g.skin_id == i)
 			"pause", "help":
-				var lines = ["Hunters compete for the last bite. The fake wins by surviving or being last alive.", "Hold BITE within 4m. Wild kills earn 1 coin. Rival kills earn 10. Finish to bank coins.", "Red arc means fake nearby. Amber means rival. Footprints show movement. X marks a kill.", "Stand still in caves or tall grass to hide. Fake can tap DECOY for 8s of silent movement.", "Tap zoom to select 1x–8x. The boundary shrinks. Eliminated players can spectate.", "In rooms the match continues while this menu is open. If the host leaves, the room closes."]
+				var lines = ["Hunters compete for the final hit. The fake wins by surviving or being last alive.", "Hold BITE for combos. Wild kills earn 1 coin. Rival kills earn 10. Finish to bank coins.", "Red arc means fake nearby. Amber means rival. Footprints show movement. X marks a kill.", "Stand still in caves or tall grass to hide. Fake can tap DECOY for 8s of silent movement.", "Tap zoom to select 1x–8x. The boundary shrinks. Eliminated players can spectate.", "In rooms the match continues while this menu is open. If the host leaves, the room closes."]
 				for i in lines.size(): text(lines[i], x, 175 + i * 53, 26, CREAM, font, true)
 				if g.state == "pause": button("resume", "RESUME", x - 130, 512, 260, true)
 			"win", "loss":
@@ -318,12 +336,19 @@ func _draw():
 	var joy = Vector2(185, h - 155)
 	ring(joy, 99, "")
 	draw_circle(joy + g.stick * 65, 39, Color("ffffffba"))
-	ring(Vector2(w - 162, h - 154), 82, "NEXT" if spec else "BITE", true)
+	ring(Vector2(w - 162, h - 154), 82, "NEXT" if spec else ["BITE", "CLAW", "KICK"][g.hero.combo], true)
+	if !spec:
+		var v = g.hero
+		var label = g.POWERS[v.kind] if v.cool <= 0 else str(ceili(v.cool)) + "s"
+		ring(Vector2(w - 339, h - 241), 55, label, v.cool <= 0)
+		text(g.DRAGONS[v.kind] + "   /   " + g.POWERS[v.kind], 74, 185, 23, ORANGE)
+		if v.slow > 0: text("FROZEN", 74, 216, 22, Color.CYAN)
+		elif v.active > 0: text("ACTIVE   %.1fs" % v.active, 74, 216, 22)
 	if g.mine == g.fake and !spec: ring(Vector2(w - 336, h - 109), 61, "DECOY" if g.hero.skill <= 0 else str(ceili(g.hero.skill)) + "s")
-	ring(Vector2(w - 237, h - 310), 57, "RUN", g.sprint)
+	ring(Vector2(w - 225, h - 321), 57, "RUN", g.sprint)
 	ring(Vector2(w - 99, h - 310), 55, str(g.zoom) + "x", g.menu or g.zoom > 1)
 	if g.zoom > 1:
-		ring(Vector2(w - 388, h - 310), 51, "RESET")
+		ring(Vector2(w - 432, h - 334), 51, "RESET")
 		for i in 4:
 			var line = Vector2.RIGHT.rotated(i * PI * 0.5)
 			draw_line(size * 0.5 + line * 12, size * 0.5 + line * 34, Color("ffffffcc"), 2)
@@ -358,6 +383,9 @@ func press(id, p):
 			match key:
 				"home": g.drop_room()
 				"solo": g.change("pick")
+				"random_dragon": g.choose_dragon(-1)
+				"dragons":
+					if !g.net or g.allow_pick: g.change("dragons")
 				"solo_colors": g.distinct = !g.distinct
 				"land":
 					if g.net:
@@ -382,8 +410,9 @@ func press(id, p):
 				"less": seats = max(max(g.MIN_PLAYERS, g.roster.size()), seats - 1)
 				"plus": seats = min(g.MAX_PLAYERS, seats + 1)
 				"colors": colors = !colors
+				"permit": picking = !picking
 				"names": names = !names
-				"apply": g.configure(fields[1].text.strip_edges(), fields[2].text.strip_edges(), seats, colors, names)
+				"apply": g.configure(fields[1].text.strip_edges(), fields[2].text.strip_edges(), seats, colors, names, picking)
 				"connect": g.join_room(g.address, fields[2].text.strip_edges())
 				"browse": g.browse()
 				"more": g.page = (g.page + 1) % ceili(g.found.size() / 4.0)
@@ -405,7 +434,8 @@ func press(id, p):
 					g.save()
 					g.fx("pulse")
 				_:
-					if key.begins_with("near"):
+					if key.begins_with("type"): g.choose_dragon(int(key.right(1)))
+					elif key.begins_with("near"):
 						var code = key.substr(4)
 						if g.found.has(code):
 							g.address = g.found[code][0]
@@ -442,9 +472,12 @@ func press(id, p):
 	if p.distance_to(Vector2(w - 325, 66)) < 52: g.change("pause")
 	elif g.hero.dead > 0: return
 	elif p.distance_to(Vector2(w - 99, h - 310)) < 65: g.menu = true
-	elif g.zoom > 1 and p.distance_to(Vector2(w - 388, h - 310)) < 62:
+	elif g.zoom > 1 and p.distance_to(Vector2(w - 432, h - 334)) < 62:
 		g.zoom = 1
 		g.aim_pitch = 0.17
+	elif p.distance_to(Vector2(w - 339, h - 241)) < 60 and g.mine == g.watchers:
+		if g.hero.kind == 1 and g.den(g.hero.p): g.alert("Leave the cave to fly")
+		elif g.hero.cool <= 0: g.power_time = 0.96
 	elif p.distance_to(Vector2(w - 162, h - 154)) < 95:
 		if g.mine != g.watchers:
 			g.spectate()
@@ -452,7 +485,7 @@ func press(id, p):
 		g.touch[id] = "bite"
 		g.attack()
 	elif p.distance_to(Vector2(w - 336, h - 109)) < 76: g.trick_time = 0.2
-	elif p.distance_to(Vector2(w - 237, h - 310)) < 72: g.sprint = !g.sprint
+	elif p.distance_to(Vector2(w - 225, h - 321)) < 72: g.sprint = !g.sprint
 	elif p.x < w * 0.42 and p.y > h * 0.4:
 		g.touch[id] = "move"
 		move(p)

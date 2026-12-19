@@ -309,7 +309,7 @@ func animate(v, dt, t):
 	var wanted = rex if dist < min(30.0, 6.0 + 3.0 * sight) else distant
 	if d.mesh != wanted: d.mesh = wanted
 	var fall = clamp((15 - v.dead) * 1.9, 0.0, 1.0) if v.dead > 0 else 0.0
-	d.position = Vector3(v.p.x, height(v.p.x, v.p.y) - fall * 0.55, v.p.y)
+	d.position = Vector3(v.p.x, height(v.p.x, v.p.y) + flight(v) - fall * 0.55, v.p.y)
 	var slope = Vector2.UP.rotated(v.dir) * 0.9
 	var front = v.p + slope
 	var rear = v.p - slope
@@ -326,6 +326,16 @@ func animate(v, dt, t):
 	var brace = smoothstep(0.0, 0.12, elapsed) * (1.0 - smoothstep(0.12, 0.25, elapsed))
 	d.rotation.x += (0.046 * brace - 0.055 * lunge + 0.09 * v.flinch) * alive
 	d.position += Vector3(slope.x, 0, slope.y) * (0.24 * lunge - 0.12 * brace) * v.size * alive
+	if v.kind >= 0:
+		combat_pose(v, t, lunge * alive, brace * alive)
+		if v.strike != 0 and v.cd > 0:
+			jaw *= 0.21
+			d.rotation.y += (-0.63 * brace + 0.38 * lunge) * alive
+			if v.strike == 2: d.rotation.x += 0.19 * lunge
+			d.material_override.set_shader_parameter("kick", lunge if v.strike == 2 else 0.0)
+			lunge *= 0.22
+		else: d.material_override.set_shader_parameter("kick", 0.0)
+		if v.kind in [0, 2, 6, 8] and v.active > 0: jaw = .76
 	d.material_override.set_shader_parameter("pose", Vector4(v.phase, v.motion * alive, jaw * alive, lunge * alive))
 	d.material_override.set_shader_parameter("reaction", Vector4(t, v.flinch, v.drop, red))
 var mimic_ref
@@ -346,3 +356,142 @@ func build_perimeter():
 	perimeter = place(self, wall, mat, Vector3(0, 11, 0))
 	perimeter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	perimeter.visible = false
+
+func flight(v):
+	if v.kind != 1 or v.dead > 0: return 0.0
+	return 5.8 * smoothstep(0.0, 0.65, v.active) * smoothstep(0.0, 0.55, 4.0 - v.active)
+
+# Build tapered limb segments and talons once, then pivot them at each joint.
+func segment(st, a, b, r, tip, tag):
+	var axis = (b - a).normalized()
+	var side = axis.cross(Vector3.RIGHT).normalized()
+	for k in 7:
+		for j in [0, 2, 1, 1, 2, 3]:
+			var n = side.rotated(axis, TAU * (k + j % 2) / 7.0)
+			st.set_normal(n)
+			st.set_uv(Vector2(tag, 0))
+			st.add_vertex((a + n * r) if j < 2 else (b + n * tip))
+
+func limb_mesh(hand):
+	var key = "hand" if hand else "arm"
+	if prototypes.has(key): return prototypes[key]
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if hand:
+		segment(st, Vector3.ZERO, Vector3(0,0,-0.83), .16, .11, 2)
+		for j in [-1,0,1]:
+			var knuckle = Vector3(j*.085,0,-.78)
+			var joint = Vector3(j*.17,.03,-1.03)
+			segment(st, knuckle, joint, .075, .052, 2)
+			segment(st, joint, Vector3(j*.19,-.18,-1.20), .057, .005, 7)
+	else:
+		segment(st, Vector3.ZERO, Vector3(0,0,-.72), .21, .15, 2)
+	prototypes[key] = st.commit()
+	return prototypes[key]
+
+func wing_mesh():
+	if prototypes.has("wing"): return prototypes.wing
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wrist = Vector3(1.86,.52,-.72)
+	var edge = [Vector3(0,0,0), Vector3(4.35,.04,-1.14), Vector3(3.21,-.19,-.05), Vector3(3.45,-.12,.92), Vector3(2.35,-.28,.82), Vector3(2.15,-.12,1.83), Vector3(.94,-.21,1.24), Vector3(0,0,1.51)]
+	for j in edge.size() - 1:
+		for p in [wrist,edge[j],edge[j+1]]:
+			st.set_uv(Vector2(0,0))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(p)
+		if j % 2 == 1 or j == 0: segment(st, wrist, edge[j], .08, .017, 9)
+	prototypes.wing = st.commit()
+	return prototypes.wing
+
+func crest_mesh(kind):
+	if prototypes.has(kind): return prototypes[kind]
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var length = [.68,.93,.72,.48,.61,.90,.81,.56,.67,.82][kind]
+	for side in [-1,1]:
+		var root = Vector3(.31*side, 2.64, -2.05)
+		var joint = root + Vector3(.12*side,length*.46,length*.42)
+		var tip = joint + Vector3((kind%3)*.10*side,length*.47,length*.62)
+		segment(st, root, joint, .14, .09, 10)
+		segment(st, joint, tip, .09, .004, 10)
+		if kind in [2,3,6,7]:
+			segment(st, root, root + Vector3(.35*side,.18,.55), .105, .004, 10)
+	for k in 2 + kind % 4:
+		var root = Vector3(0, 2.65 - .1*k, -1.84 + .24*k)
+		segment(st, root, root + Vector3(0,length*.68,.31), .135, .006, 10)
+	prototypes[kind] = st.commit()
+	return prototypes[kind]
+
+func rig(v):
+	var d = v.obj
+	var skin = ShaderMaterial.new()
+	skin.shader = preload("res://rex.gdshader")
+	skin.set_shader_parameter("hide_tex", preload("res://art/skin.jpg"))
+	skin.set_shader_parameter("tint", d.material_override.get_shader_parameter("tint"))
+	skin.set_shader_parameter("player_palette", d.material_override.get_shader_parameter("player_palette"))
+	skin.set_shader_parameter("joint", true)
+	for side in [-1,1]:
+		var arm = place(d, limb_mesh(false), skin, Vector3(side*.47,1.87,-1.03))
+		place(arm, limb_mesh(true), skin, Vector3(0,0,-.72))
+	if v.kind == 1:
+		for side in [-1,1]:
+			var wing = place(d, wing_mesh(), skin, Vector3(side*.31,2.38,-.64))
+			wing.scale.x = side
+	v.crest = place(d, crest_mesh(v.kind), d.material_override, Vector3.ZERO)
+	v.crest.extra_cull_margin = 1.6
+	var glow = StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	glow.vertex_color_use_as_albedo = true
+	var cloud = MultiMesh.new()
+	cloud.transform_format = MultiMesh.TRANSFORM_3D
+	cloud.use_colors = true
+	cloud.mesh = sphere
+	cloud.instance_count = 36
+	var emitter = MultiMeshInstance3D.new()
+	emitter.multimesh = cloud
+	emitter.material_override = glow
+	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	d.add_child(emitter)
+	emitter.visible = false
+	v.emitter = emitter
+
+func combat_pose(v, t, swing, brace):
+	var d = v.obj
+	if !v.has("emitter") or !is_instance_valid(v.emitter) or v.emitter.get_parent() != d: rig(v)
+	var scoped = d == hero.obj and sight > 1.37
+	v.crest.visible = !scoped
+	for i in 2:
+		var side = i * 2 - 1
+		var arm = d.get_child(i)
+		arm.visible = !scoped
+		var slash = swing if v.strike == 1 else 0.0
+		arm.rotation = Vector3(-1.6 + .13 * side * sin(v.phase) * v.motion + 1.6 * slash + .33 * brace, side * (-.22 - .95 * brace + .45 * slash), 0)
+		arm.get_child(0).rotation.x = 1.26 - 1.58 * slash
+		if v.kind == 1:
+			var wing = d.get_child(i+2)
+			wing.visible = !scoped and v.active > 0 and v.dead <= 0
+			wing.rotation.z = side * (.21 + .62 * sin(t*9.0))
+	var cloud = v.emitter.multimesh
+	v.emitter.visible = v.active > 0 and v.dead <= 0 and v.kind != 1
+	if !v.emitter.visible: return
+	var shade_fx = Color(["ff5715","c6eeff","6ccaff","619cff","57ff86","e2ff99","cd99ff","ffac62","ce284d","ff4219"][v.kind])
+	for j in 36:
+		var f = fposmod(t*2.7 + float(j)/36.0, 1.0)
+		var a = j * 2.4 + t * 1.7
+		var point = Vector3(sin(a)*1.36, .3 + f*2.65, cos(a)*2.5)
+		var radius = .14
+		var tint = shade_fx
+		if v.kind in [0,2,6,8]:
+			var width = (0.13 + f*1.35) if v.kind == 0 else .22
+			point = Vector3(sin(a)*width, 2.47 - f + cos(a)*width*.61, -2.94 - f * [9.,0.,7.,0.,0.,0.,15.,0.,5.][v.kind])
+			radius = .35 + width*.91
+			if v.kind == 0: tint = Color("fff077").lerp(shade_fx, f)
+		elif v.kind == 7:
+			point = Vector3(sin(a),.04,cos(a))*6.0*(1.-v.active/.72)
+			radius = .58
+		tint.a = .72 * min(1., v.active*5.) * (1.-.6*f)
+		cloud.set_instance_color(j, tint)
+		cloud.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*radius),point))

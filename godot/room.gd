@@ -3,7 +3,14 @@ const PORT = 24751
 const MIN_PLAYERS = 2
 const MAX_PLAYERS = 10
 const CHANNELS = 10
-const LOBBY_STATES = ["lobby", "pick", "showqr", "requests", "settings"]
+const LOBBY_STATES = ["lobby", "pick", "dragons", "showqr", "requests", "settings"]
+const DRAGONS = ["EMBER", "SKY", "FROST", "STONE", "BLOOM", "GALE", "STORM", "QUAKE", "FANG", "SOLAR"]
+const POWERS = ["FIRE", "FLY", "ICE", "GUARD", "HEAL", "DASH", "BOLT", "STOMP", "DRAIN", "RAGE"]
+const TRAITS = ["Fire breath • 12 m", "Fly for 4 seconds", "Slow prey • 10 m", "Half damage for 5s", "Restore 35 HP", "Rush for 4 seconds", "Lightning • 18 m", "Shockwave • 6 m", "Steal HP • 8 m", "Stronger melee for 5s"]
+var allow_pick = false
+var dragon_pick = -1
+var selections = {}
+var lineup = []
 var room_title = ""
 var capacity = MAX_PLAYERS
 var distinct = false
@@ -82,11 +89,24 @@ func settings_ok(title, code, limit):
 		return false
 	return true
 
-func configure(title, code, limit, colors, names):
+func choose_dragon(index):
+	if running or index < -1 or index >= DRAGONS.size() or (net and !allow_pick): return
+	dragon_pick = index
+	if host: selections[1] = index
+	elif net: send(1, ["dragon", index])
+	call("change", "lobby" if net else "pick")
+
+func set_picking(enabled):
+	allow_pick = enabled
+	if !enabled:
+		selections.clear()
+		dragon_pick = -1
+
+func configure(title, code, limit, colors, names, pick_enabled = false):
 	if net and (!host or running): return
 	if !settings_ok(title, code, limit): return
 	if !net:
-		open_room(title, code, limit, colors, names)
+		open_room(title, code, limit, colors, names, pick_enabled)
 		return
 	if code != pin:
 		for id in queue.keys() + waitlist.keys(): reject_peer(id, "PIN changed. Rejoin with the new PIN.")
@@ -97,10 +117,12 @@ func configure(title, code, limit, colors, names):
 	capacity = limit
 	distinct = colors
 	reveal = names
+	set_picking(pick_enabled)
 	sync()
 	call("change", "lobby")
 
 func drop_room(reason = ""):
+	set_picking(false)
 	room_title = ""
 	pending_names.clear()
 	channel = 0
@@ -130,11 +152,13 @@ func drop_room(reason = ""):
 	leave_reason = ""
 	call("change", "home" if reason == "" else "friends")
 
-func open_room(title = "", code = "", limit = MAX_PLAYERS, colors = false, names = false):
+func open_room(title = "", code = "", limit = MAX_PLAYERS, colors = false, names = false, pick_enabled = false):
 	if net: return
 	room_title = title if title != "" else nick
 	pin = code if code != "" else six()
 	if !settings_ok(room_title, pin, limit): return
+	set_picking(false)
+	allow_pick = pick_enabled
 	capacity = limit
 	distinct = colors
 	reveal = names
@@ -186,6 +210,7 @@ func depart(id):
 	hud.queue_redraw()
 	waitlist.erase(id)
 	if !roster.has(id): return
+	selections.erase(id)
 	roster.erase(id)
 	if running:
 		var j = slots.find(id)
@@ -210,7 +235,7 @@ func lobby_for(viewer):
 
 func sync():
 	for id in roster:
-		if id != 1: send(id, ["list", lobby_for(id), minutes, room_title, capacity, distinct, reveal])
+		if id != 1: send(id, ["list", lobby_for(id), minutes, room_title, capacity, distinct, reveal, allow_pick])
 	hud.queue_redraw()
 
 func accept_message(id, m):
@@ -248,11 +273,14 @@ func accept_message(id, m):
 		hud.queue_redraw()
 	elif roster.has(id) and running and m[0] == "ctrl" and m.size() == 2:
 		var c = m[1]
-		if c is PackedFloat32Array and c.size() == 6:
+		if c is PackedFloat32Array and c.size() == 7:
 			for n in c:
 				if !is_finite(n) or abs(n) > 10000: return
 			inputs[id] = c
 			latest[id] = clock
+	elif roster.has(id) and allow_pick and !running and state in LOBBY_STATES and m[0] == "dragon":
+		if m.size() == 2 and m[1] is int and m[1] >= -1 and m[1] < DRAGONS.size():
+			selections[id] = m[1]
 	elif roster.has(id) and state in LOBBY_STATES and m[0] == "zone" and m.size() == 2 and m[1] is int and m[1] in range(6):
 		roster[id][1] = m[1]
 		sync()
@@ -274,15 +302,20 @@ func read_host(m):
 			hud.queue_redraw()
 		"no": leave_reason = str(m[1])
 		"list":
-			if m.size() != 7 or running: return
+			if m.size() != 8 or running: return
 			room_title = m[3]
 			capacity = m[4]
 			distinct = m[5]
 			reveal = m[6]
+			set_picking(m[7])
 			roster = m[1]
 			minutes = m[2]
-			if state != "pick": call("change", "lobby")
+			if state != "pick" and !(state == "dragons" and allow_pick): call("change", "lobby")
 		"go":
+			if m.size() != 5 or m[4] is not Array or m[4].size() != m[1].size(): return
+			for kind in m[4]:
+				if kind is not int or kind not in range(DRAGONS.size()): return
+			lineup = m[4]
 			slots = m[1]
 			mine = slots.find(net.get_unique_id())
 			total = slots.size()
@@ -355,13 +388,22 @@ func launch():
 	total = slots.size()
 	mine = 0
 	var f = randi() % total if net or choice == 0 else (0 if choice == 2 else randi_range(1, total - 1))
+	lineup = []
+	var pool = range(DRAGONS.size())
+	pool.shuffle()
+	for id in slots:
+		var kind = selections.get(id, -1) if net and allow_pick else (dragon_pick if !net and id == 1 else -1)
+		lineup.append(kind)
+		pool.erase(kind)
+	for i in total:
+		if lineup[i] == -1: lineup[i] = pool.pop_back()
 	var draws = []
 	for id in slots: draws.append(roster[id])
 	if net:
 		for id in slots:
 			if id == 1: continue
 			var private_rows = lobby_for(id)
-			send(id, ["go", slots, f, slots.map(func(peer): return private_rows[peer])])
+			send(id, ["go", slots, f, slots.map(func(peer): return private_rows[peer]), lineup])
 	call("begin", f, draws)
 const DISC = 24752
 var room_id = ""
@@ -438,6 +480,7 @@ func lock_room():
 
 func kick(id):
 	if id == 1 or !host or running or !roster.has(id): return
+	selections.erase(id)
 	roster.erase(id)
 	reject_peer(id, "Removed by host")
 	sync()
@@ -466,7 +509,7 @@ func browse():
 	start_radio(false)
 
 func query(ip):
-	var request = ("DH7?" + search_nonce).to_ascii_buffer()
+	var request = ("DH9?" + search_nonce).to_ascii_buffer()
 	for n in CHANNELS:
 		radio.set_dest_address(ip, DISC + 2 * n)
 		radio.put_packet(request)
@@ -504,11 +547,11 @@ func poll_invites(dt):
 		if raw.size() > 320 or !local(ip): continue
 		var m = raw.get_string_from_utf8()
 		if host:
-			if locked or running or roster.size() >= capacity or m.length() != 20 or !m.begins_with("DH7?"): continue
+			if locked or running or roster.size() >= capacity or m.length() != 20 or !m.begins_with("DH9?"): continue
 			radio.set_dest_address(ip, port)
 			var listing = [room_id, roster.size(), capacity, room_title, nick]
-			radio.put_packet(("DH7!" + m.substr(4) + JSON.stringify(listing)).to_utf8_buffer())
-		elif port in range(DISC, DISC + 2 * CHANNELS, 2) and m.begins_with("DH7!" + search_nonce):
+			radio.put_packet(("DH9!" + m.substr(4) + JSON.stringify(listing)).to_utf8_buffer())
+		elif port in range(DISC, DISC + 2 * CHANNELS, 2) and m.begins_with("DH9!" + search_nonce):
 			var parts = JSON.parse_string(m.substr(20))
 			if parts is not Array or parts.size() != 5 or parts[0] is not String or !digits(parts[0]): continue
 			if parts[1] is not float or parts[2] is not float or !valid_name(parts[3]) or !valid_name(parts[4]): continue

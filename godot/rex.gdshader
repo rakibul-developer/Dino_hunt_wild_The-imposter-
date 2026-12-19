@@ -5,6 +5,8 @@ uniform vec3 tint:source_color=vec3(1.);
 uniform vec4 pose;
 uniform vec4 reaction;
 uniform float morph;
+uniform float kick;
+uniform bool joint = false;
 uniform bool player_palette = false;
 varying vec3 rest;
 varying float tag;
@@ -12,6 +14,7 @@ void vertex(){
  vec3 p=VERTEX;
  rest=p;
  tag=UV.x;
+ if(!joint){
  float a=pose.x;
  float run=pose.y;
  float jaw=pose.z;
@@ -50,10 +53,19 @@ void vertex(){
  p.x+=.057*run*sin(a)*(1.-leg*weight);
  p.y+=(.046*run*abs(sin(a))+.024*sin(reaction.x*2.7)-reaction.y*.18)*(1.-leg*weight);
  p.y+=.27*smoothstep(.0,1.35,p.y);
+ if(leg>.5 && rest.x>0.){
+   float angle=kick*1.32*(1.-smoothstep(1.22,1.94,rest.y));
+   mat2 rot=mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)));
+   p.yz=vec2(1.71,0.)+rot*(p.yz-vec2(1.71,0.));
+   p.z-=kick*weight*.7;
+   NORMAL.yz=rot*NORMAL.yz;
+ }
+ }
  VERTEX=p;
 }
 void fragment(){
  vec2 uv=vec2(rest.z,rest.y+abs(rest.x)*.74);
+ if(joint)uv=vec2(rest.z,rest.x+rest.y);
  vec3 hide=texture(hide_tex,uv*.33).rgb;
  float crown=smoothstep(.45,.94,1.-abs(rest.x)*1.6)*smoothstep(1.38,1.96,rest.y);
  hide=mix(hide,texture(hide_tex,rest.zx*.33).rgb,crown);
@@ -71,6 +83,7 @@ void fragment(){
  if(abs(tag-5.5)<.65)base=vec3(.84,.72,.44);
  if(abs(tag-8.)<.2)base=vec3(.32,.021,.022);
  if(tag>8.5)base*=.49;
+ if(tag>9.5)base=mix(base,vec3(.62,.49,.30),smoothstep(2.69,3.54,rest.y));
  ALBEDO=base*mix(.60,1.,smoothstep(.0,1.15,rest.y));
  float ridge=sin(9.*rest.z+1.6*sin(rest.y*4.+rest.z));
  vec3 variation=vec3(dFdx(scales),dFdy(scales),0.);

@@ -192,6 +192,7 @@ func _input(e):
 			aim_yaw -= e.relative.x * 0.005 / sight
 			aim_pitch = clamp(aim_pitch + e.relative.y * 0.003 / sight, - 0.06, 0.85)
 	elif e is InputEventKey and e.pressed and !e.echo and state == "hunt":
+		if e.keycode == KEY_E: power_time = 0.96
 		if e.keycode == KEY_SPACE: attack()
 		if e.keycode == KEY_ESCAPE: change("pause")
 
@@ -201,8 +202,11 @@ func _notification(what):
 		elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 			if state == "home": get_tree().quit()
 			elif state == "pause": change("hunt")
+			elif state == "dragons": change("lobby" if net else "pick")
 			elif state in ["pick", "requests", "showqr", "settings"] and net: change("lobby")
 			else: drop_room()
+var last_power = 0.0
+var power_time = 0.0
 var press_time = 0.0
 var trick_time = 0.0
 var points = 0
@@ -238,6 +242,8 @@ func begin(f, draws):
 	masked = false
 	running = true
 	clock = 0.0
+	power_time = 0.0
+	last_power = 0.0
 	press_time = 0.0
 	trick_time = 0.0
 	impact = 0.0
@@ -265,7 +271,7 @@ func begin(f, draws):
 		var loc = SPAWNS[max(0, draws[i][1])] + Vector2.UP.rotated(i * 2.4) * 5 if human else Vector2.UP.rotated(i * 2.4) * (14 + (i * 43) % 109)
 		var skin = draws[i][2] if human else i % 6
 		if !distinct: skin = draws[0][2]
-		var v = {"p": loc, "dest": loc, "pad": shadow_pad(), "dir": 0.0, "obj": match_model(i, skin), "skin": skin, "hp": 165 if i == fake else 100 if human else 48, "cd": -1.0, "phase": 0.0, "motion": 0.0, "size": 1.0 if human else 0.71, "dead": 0.0, "turn": 0.0, "goal": -1, "pending": -2, "flinch": 0.0, "drop": 0.76, "energy": 100.0, "score": 0, "frags": 0, "alias": draws[i][0] if human else "Wild", "ping": -10.0, "signal": Vector2.ZERO, "hidden": false, "rush": false, "skill": 0.0, "hits": 0, "hurt": 0, "step": 0.0, "speed": 0.0}
+		var v = {"kind": lineup[i] if human else -1, "cool": 0.0, "active": 0.0, "slow": 0.0, "combo": 0, "strike": 0, "p": loc, "dest": loc, "pad": shadow_pad(), "dir": 0.0, "obj": match_model(i, skin), "skin": skin, "hp": 165 if i == fake else 100 if human else 48, "cd": -1.0, "phase": 0.0, "motion": 0.0, "size": 1.0 if human else 0.71, "dead": 0.0, "turn": 0.0, "goal": -1, "pending": -2, "flinch": 0.0, "drop": 0.76, "energy": 100.0, "score": 0, "frags": 0, "alias": draws[i][0] if human else "Wild", "ping": -10.0, "signal": Vector2.ZERO, "hidden": false, "rush": false, "skill": 0.0, "hits": 0, "hurt": 0, "step": 0.0, "speed": 0.0}
 		# Remote drops stay off the map until the host sends live positions.
 		if human and draws[i][1] == -1: v.p = Vector2(500, 500)
 		avoid(v)
@@ -279,7 +285,7 @@ func begin(f, draws):
 	focus_y = height(hero.p.x, hero.p.y)
 	for v in creatures: animate(v, 0.0, 0.0)
 	change("hunt")
-	alert("FAKE   /   Survive or eliminate all hunters" if mine == fake else "HUNTER   /   Land the final bite on the fake", 5)
+	alert("FAKE   /   Survive or eliminate all hunters" if mine == fake else "HUNTER   /   Land the final hit on the fake", 5)
 	fx("roar")
 	update_view()
 
@@ -290,7 +296,7 @@ func finish(w):
 	points = creatures[mine].score
 	kills = creatures[mine].frags
 	winner_name = creatures[w].alias if w >= 0 else "No winner"
-	result = "FAKE SURVIVED" if w == fake else "FINAL BITE" if w >= 0 else "MATCH CLOSED"
+	result = "FAKE SURVIVED" if w == fake else "FINAL HIT" if w >= 0 else "MATCH CLOSED"
 	earned += points
 	coins += points
 	if mine == w: wins += 1
@@ -316,18 +322,20 @@ func attack():
 
 func controls():
 	var move = stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	if state != "hunt": return PackedFloat32Array([0, 0, yaw, 0, 0, 0])
-	return PackedFloat32Array([move.x, move.y, wrapf(yaw, - PI, PI), float(sprint), float(press_time > 0 or touch.values().has("bite")), float(trick_time > 0)])
+	if state != "hunt": return PackedFloat32Array([0, 0, yaw, 0, 0, 0, 0])
+	return PackedFloat32Array([move.x, move.y, wrapf(yaw, - PI, PI), float(sprint), float(press_time > 0 or touch.values().has("bite")), float(trick_time > 0), float(power_time > 0)])
 
 func begin_bite(i):
 	var u = creatures[i]
+	u.strike = u.combo
+	u.combo = (u.combo + 1) % 3
 	u.cd = 0.84
 	u.pending = -1
 	u.hidden = false
 	u.drop = 0.86
 	var near = 4.4
 	for v in creatures:
-		if v.dead > 0: continue
+		if v.dead > 0 or flight(v) > 1.0: continue
 		var gap = v.p - u.p
 		if gap.length() < near and gap.normalized().dot(Vector2.UP.rotated(u.dir)) > 0.68:
 			near = gap.length()
@@ -342,20 +350,62 @@ func contact(i):
 	var b = -1
 	for j in creatures.size():
 		var v = creatures[j]
-		if v.dead > 0 or i == j: continue
+		if v.dead > 0 or i == j or flight(v) > 1.0: continue
 		var d = v.p - u.p
-		if d.dot(f) < 0.32 or d.length() > 4.2 or abs(d.cross(f)) > 1.22: continue
+		if d.dot(f) < 0.32 or d.length() > [4.2, 3.9, 3.65][u.strike] or abs(d.cross(f)) > [1.22, 1.95, 1.5][u.strike]: continue
 		var cost = abs(3.0 - d.dot(f)) + abs(d.cross(f))
 		if cost < best:
 			b = j
 			best = cost
 	if b < 0: return
+	if flight(u) > 1.0: return
+	if u.strike == 0: report_bite(i, b)
+	var amount = (50 if u.skill > 24.0 else 40) if i == fake else 34
+	amount += [0, -4, 6][u.strike]
+	if u.kind == 9 and u.active > 0: amount += 12
+	damage(i, b, amount, f, [0.42, 0.65, 1.65][u.strike])
+
+func cast_power(i, facing):
+	var u = creatures[i]
+	if u.dead > 0 or u.cool > 0 or u.cd > 0 or u.kind < 0: return
+	if u.kind == 1 and den(u.p): return
+	u.dir = facing
+	u.cool = [13., 18., 12., 17., 20., 12., 15., 14., 16., 18.][u.kind]
+	u.active = [0.76, 4., 0.6, 5., 1., 4., 0.46, 0.72, 0.6, 5.][u.kind]
+	u.hidden = false
+	if u.kind == 4:
+		u.hp = min(165 if i == fake else 100, u.hp + 35)
+		return
+	if u.kind in [1, 3, 5, 9]: return
+	var forward = Vector2.UP.rotated(facing)
+	var reach = [12., 0., 10., 0., 0., 0., 18., 6., 8., 0.][u.kind]
+	var victims = []
+	for j in creatures.size():
+		var v = creatures[j]
+		if i == j or v.dead > 0: continue
+		var delta = v.p - u.p
+		if delta.length() > reach: continue
+		if u.kind == 7:
+			if flight(v) > 1.0: continue
+		elif delta.normalized().dot(forward) < (0.90 if u.kind == 0 else 0.96): continue
+		victims.append(j)
+	victims.sort_custom(func(a, b): return u.p.distance_squared_to(creatures[a].p) < u.p.distance_squared_to(creatures[b].p))
+	for j in victims:
+		var v = creatures[j]
+		if u.kind == 2: v.slow = 3.0
+		var amount = [32,0,17,0,0,0,43,24,26,0][u.kind]
+		if u.kind == 8: u.hp = min(165 if i == fake else 100, u.hp + min(20, v.hp))
+		damage(i, j, amount, (v.p - u.p).normalized(), 2.8 if u.kind == 7 else 0.2)
+		if !running or u.kind in [6, 8]: break
+
+func damage(i, b, amount, f, push):
+	var u = creatures[i]
 	var v = creatures[b]
-	report_bite(i, b)
-	v.hp -= (50 if u.skill > 24.0 else 40) if i == fake else 34
+	if v.kind == 3 and v.active > 0: amount = ceili(amount * 0.5)
+	v.hp -= amount
 	v.hurt += 1
 	v.flinch = 1.0
-	v.p = (v.p + f * 0.42).limit_length(128)
+	v.p = (v.p + f * push).limit_length(128)
 	u.hits += 1
 	if v.hp > 0: return
 	v.hp = 0
@@ -384,6 +434,9 @@ func simulate(dt):
 			v.speed = 0.0
 			v.dead = max(1.0, v.dead - dt)
 			continue
+		v.cool = max(0.0, v.cool - dt)
+		v.active = max(0.0, v.active - dt)
+		v.slow = max(0.0, v.slow - dt)
 		v.cd = max(-1.0, v.cd - dt)
 		v.flinch = max(0.0, v.flinch - 3.3 * dt)
 		if v.pending == -1 and v.cd <= 0.53:
@@ -401,6 +454,9 @@ func simulate(dt):
 			if i != mine and clock - latest.get(id, -5.0) > 0.45: c = null
 			if c != null:
 				var move = Vector2(c[0], c[1]).limit_length()
+				if c[6] > 0.5:
+					cast_power(i, c[2])
+					if !running: return
 				hide = c[5] > 0.5
 				if hide and i == fake and v.skill <= 0:
 					v.skill = 32.0
@@ -435,6 +491,9 @@ func simulate(dt):
 				dir = Vector2.UP.angle_to(rel)
 				hit = rel.length() < 3.68
 				speed = 0.0 if hit else 4.7
+				if clock > 6 and rel.length() < 7 and v.cool <= 0:
+					cast_power(i, dir)
+					if !running: return
 			if v.p.length() > radius - 2 and !hit: dir = Vector2.UP.angle_to(- v.p)
 		else:
 			if v.turn <= 0:
@@ -442,9 +501,15 @@ func simulate(dt):
 				dir += randf_range(-1.6, 1.6)
 			speed = 1.6
 			if v.p.length() > radius - 1: dir = Vector2.UP.angle_to(- v.p)
+		if v.active > 0 and v.kind in [0,2,6,7,8]:
+			dir = v.dir
+			speed = 0.0
+			hit = false
 		if v.pending == -2: v.dir = lerp_angle(v.dir, dir, 1.0 - exp(- dt * 17.0))
-		v.hidden = ((den(v.p) or thicket(v.p)) and speed < 0.1 or (i == fake and v.skill > 24.0)) and v.cd <= 0
-		if hit and v.cd <= 0: begin_bite(i)
+		v.hidden = ((den(v.p) or thicket(v.p)) and speed < 0.1 or (i == fake and v.skill > 24.0)) and v.cd <= 0 and v.active <= 0
+		if v.active > 0 and v.kind in [1,5]: speed *= 1.65
+		if v.slow > 0: speed *= 0.42
+		if hit and v.cd <= 0 and flight(v) < 0.1: begin_bite(i)
 		if v.cd > 0.42: speed *= 0.19
 		if v.flinch > 0: speed *= 0.45
 		v.speed = speed
@@ -453,11 +518,12 @@ func simulate(dt):
 			for j in i:
 				var other = creatures[j]
 				var diff = v.p - other.p
-				if other.dead <= 0 and diff.length() < 1.85:
+				if other.dead <= 0 and abs(flight(other) - flight(v)) < 1.5 and diff.length() < 1.85:
 					var shift = (diff.normalized() if diff.length() > 0.001 else Vector2.RIGHT) * (1.85 - diff.length()) * 0.5
 					v.p += shift
 					other.p -= shift
-		avoid(v)
+		if flight(v) < 1.5: avoid(v)
+		elif den(v.p): v.p -= Vector2.UP.rotated(v.dir) * speed * dt
 		v.p = v.p.limit_length(radius)
 
 func frame():
@@ -465,18 +531,18 @@ func frame():
 	for i in creatures.size():
 		var v = creatures[i]
 		data.append_array(PackedFloat32Array([v.p.x, v.p.y, v.dir, v.hp, v.cd, v.dead, v.speed, v.flinch]))
-		if i < total: data.append_array(PackedFloat32Array([v.energy, v.score, v.frags, v.ping, v.signal.x, v.signal.y, float(v.hidden), v.skill, v.hits, v.hurt, v.drop]))
+		if i < total: data.append_array(PackedFloat32Array([v.energy, v.score, v.frags, v.ping, v.signal.x, v.signal.y, float(v.hidden), v.skill, v.hits, v.hurt, v.drop, v.cool, v.active, v.slow, v.strike + 4 * v.combo]))
 	var packet = PackedByteArray()
 	packet.resize(data.size() * 2)
 	for j in data.size(): packet.encode_half(2 * j, data[j])
 	return packet
 
 func apply_frame(now, packet):
-	if packet is not PackedByteArray or packet.size() != 2 * (creatures.size() * 8 + total * 11): return
+	if packet is not PackedByteArray or packet.size() != 2 * (creatures.size() * 8 + total * 15): return
 	var data = PackedFloat32Array()
 	data.resize(int(packet.size() / 2))
 	for j in data.size(): data[j] = packet.decode_half(2 * j)
-	if now < clock or data.size() != creatures.size() * 8 + total * 11: return
+	if now < clock or data.size() != creatures.size() * 8 + total * 15: return
 	clock = now
 	var k = 0
 	for i in creatures.size():
@@ -501,7 +567,12 @@ func apply_frame(now, packet):
 			v.hits = int(data[k + 8])
 			v.hurt = int(data[k + 9])
 			v.drop = data[k + 10]
-			k += 11
+			v.cool = data[k + 11]
+			v.active = data[k + 12]
+			v.slow = data[k + 13]
+			v.strike = int(data[k + 14]) % 4
+			v.combo = int(data[k + 14]) >> 2
+			k += 15
 	live_count = 0
 	for i in total:
 		if creatures[i].dead <= 0: live_count += 1
@@ -547,6 +618,11 @@ func _process(dt):
 				timer = 0.065
 	press_time -= dt
 	trick_time -= dt
+	power_time -= dt
+	if me.cool > last_power + 1.0:
+		power_time = 0.0
+		fx(["roar","miss","pulse","snap","pulse","leaf","snap","hurt","stalk","roar"][me.kind], -5)
+	last_power = me.cool
 	stamina = me.energy
 	if stamina < 3: sprint = false
 	hpflash -= dt
@@ -599,7 +675,7 @@ func _process(dt):
 		if j == fake and masked: v.obj.scale *= 0.71
 		if j >= total or v.dead > 0: continue
 		if v.cd > 0.64 and v.step < clock:
-			if j == mine: fx("bite", -5)
+			if j == mine: fx(["bite", "miss", "step"][v.strike], -5)
 			v.step = clock + 0.3
 		if v.speed > 0.3 and clock >= v.step:
 			v.step = clock + 1.93 / v.speed
