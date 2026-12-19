@@ -93,7 +93,7 @@ func _draw():
 					text("ROOM  " + g.room_id + "    /    Enter the host’s PIN", x, 201, 29, CREAM, font, true)
 					back = "browse"
 			"friends":
-				text("5–10 players including host    /    Same Wi-Fi or hotspot", x, 199, 32, CREAM, font, true)
+				text("%d–10 players including host    /    Same Wi-Fi or hotspot" % g.MIN_PLAYERS, x, 199, 32, CREAM, font, true)
 				button("create", "CREATE ROOM", x - 455, 264, 290, true)
 				button("browse", "NEARBY ROOMS", x - 145, 264, 290)
 				button("scan", "SCAN QR", x + 165, 264, 290)
@@ -136,7 +136,7 @@ func _draw():
 					button("no" + str(first), "DECLINE", x + 14, 363, 232)
 			"lobby":
 				text("ROOM   " + g.room_id + ("      /      PIN   " + g.pin if g.host else "      /      Connected"), x, 150, 29, CREAM, font, true)
-				text("%d / 10 PLAYERS      •      MINIMUM 5      •      %d MIN" % [g.roster.size(), g.minutes], x, 195, 25, ORANGE, font, true)
+				text("%d / 10 PLAYERS      •      MINIMUM %d      •      %d MIN" % [g.roster.size(), g.MIN_PLAYERS, g.minutes], x, 195, 25, ORANGE, font, true)
 				var j = 0
 				for peer in g.roster:
 					var row = g.roster[peer]
@@ -155,7 +155,7 @@ func _draw():
 					button("requests", "REQUESTS   " + str(g.queue.size()), x - 128, h - 104, 246, !g.queue.is_empty())
 					button("lock", "UNLOCK" if g.locked else "LOCK", x + 134, h - 104, 200)
 					button("time", str(g.minutes) + " MIN", x - 130, 490, 182)
-					button("play", "START MATCH", x + 68, 490, 285, g.roster.size() >= 5)
+					button("play", "START MATCH", x + 68, 490, 285, g.roster.size() >= g.MIN_PLAYERS)
 				else: text("Waiting for the host", x + 98, 539, 30, CREAM, font, true)
 			"pick":
 				var origin = Vector2(x - 215, y + 19)
@@ -328,8 +328,8 @@ func press(id, p):
 					g.stop_radio()
 					g.change("friends")
 				"play":
-					if g.roster.size() >= 5: g.launch()
-					else: g.info = "Need 5 players"
+					if g.roster.size() >= g.MIN_PLAYERS: g.launch()
+					else: g.info = "Need %d players" % g.MIN_PLAYERS
 				"resume": g.change("hunt")
 				"quality":
 					g.hd = !g.hd

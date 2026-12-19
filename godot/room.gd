@@ -1,5 +1,6 @@
 extends "res://land.gd"
 const PORT = 24751
+const MIN_PLAYERS = 3
 const ZONES = ["North ridge", "East trail", "South den", "West grove", "Heartwood", "Twin caves"]
 const SPAWNS = [Vector2(0, -95), Vector2(91, 0), Vector2(0, 93), Vector2(-94, 0), Vector2.ZERO, Vector2(55, -47)]
 const SKINS = ["Amber", "Moss", "Ash", "Glacier", "Gold", "Ember"]
@@ -246,7 +247,7 @@ func poll_room(dt):
 
 func launch():
 	if net:
-		if !host or roster.size() < 5 or roster.size() > 10: return
+		if !host or roster.size() < MIN_PLAYERS or roster.size() > 10: return
 		stop_radio()
 		for id in queue.keys(): reject_peer(id, "Match started")
 		net.refuse_new_connections = true

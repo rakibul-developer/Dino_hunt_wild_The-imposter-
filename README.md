@@ -5,7 +5,7 @@ Dino Hunt Wild 0.6 is a landscape Android dinosaur hunting game. One player is t
 ## Play
 
 - **Solo + Bots** lets you select a drop location, role and match length.
-- **Play With Friends** supports 5–10 players on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
+- **Play With Friends** supports 3–10 players (including the host) on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
 - UDP ports 24751 and 24752 handle gameplay and room discovery. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
 - Swipe to look, use the joystick to move and hold Bite within four metres. Wild kills earn one coin and rival kills earn ten. Profiles and purchases stay on the device.
 
@@ -29,7 +29,7 @@ godot --headless --import
 godot --headless -s ../tests/smoke.gd
 ```
 
-Look for the final PASS message. The test starts a solo session, checks lobby admission and minimum player count, runs a five-player loopback match and checks the final hit and reward.
+Look for the final PASS message. The test starts a solo session, checks lobby admission and minimum player count, runs a three-player loopback match and checks the final hit and reward.
 
 ## Build Android
 
@@ -46,3 +46,7 @@ The script compiles the Java scanner, adds it to the exported APK and aligns the
 This is an editable reconstruction of the 0.6 game. GDScript was recovered from the exported build, with formatting regenerated. Some imported textures were restored as PNG. Shared WAVs and two textures came from the Unreal starter. The Android Java bridge, build configuration and tests were recreated. A byte-identical APK is not expected. The reconstructed Android package still needs a device build and camera test. The Unreal starter has separate standalone rules tests and has not been built in the Unreal Editor.
 
 Engine and font notices are under godot/art.
+
+## Project workflow
+
+After testing requested game changes, push them to the [main branch](https://github.com/rakibul-developer/Dino_hunt_wild_The-imposter-/tree/main) and verify the published files.
