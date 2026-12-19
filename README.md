@@ -1,6 +1,6 @@
 # Dino_hunt_wild_The-imposter-
 
-Dino Hunt Wild 0.6 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
+Dino Hunt Wild 0.6.1 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
 
 ## Play
 
@@ -43,7 +43,7 @@ The script compiles the Java scanner, adds it to the exported APK and aligns the
 
 ## Source history
 
-This is an editable reconstruction of the 0.6 game. GDScript was recovered from the exported build, with formatting regenerated. Some imported textures were restored as PNG. Shared WAVs and two textures came from the Unreal starter. The Android Java bridge, build configuration and tests were recreated. A byte-identical APK is not expected. The reconstructed Android package still needs a device build and camera test. The Unreal starter has separate standalone rules tests and has not been built in the Unreal Editor.
+This is an editable reconstruction of the 0.6 game. GDScript was recovered from the exported build, with formatting regenerated. Some imported textures were restored as PNG. Shared WAVs and two textures came from the Unreal starter. The Android Java bridge, build configuration and tests were recreated. A byte-identical APK is not expected. The 0.6.1 Android build passed package signing and alignment checks. Physical device and camera testing remain outstanding. The Unreal starter has separate standalone rules tests and has not been built in the Unreal Editor.
 
 Engine and font notices are under godot/art.
 
