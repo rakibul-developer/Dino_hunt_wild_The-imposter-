@@ -26,13 +26,16 @@ func ring(p, r, s, active = false):
 	draw_arc(p, r, 0, TAU, 64, CREAM, 2, true)
 	text(s, p.x, p.y + 9, 26, CREAM, font, true)
 var fields = []
+var seats = 10
+var colors = false
+var names = false
 
 func make_inputs():
-	for hint in ["Display name", "Room ID", "Six-digit PIN"]:
+	for hint in ["Display name", "Room name", "Six-digit PIN"]:
 		var box = LineEdit.new()
 		box.placeholder_text = hint
 		box.add_theme_font_size_override("font_size", 30)
-		box.max_length = 16 if fields.size() == 0 else 45 if fields.size() == 1 else 6
+		box.max_length = 16 if fields.size() < 2 else 6
 		box.visible = false
 		box.size = Vector2(510, 70)
 		box.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -41,13 +44,21 @@ func make_inputs():
 
 func form(s):
 	for i in fields.size():
-		fields[i].visible = (s == "profile" and i == 0) or (s == "join" and i == 2)
+		fields[i].visible = (s == "profile" and i == 0) or (s == "join" and i == 2) or (s == "settings" and i > 0)
 	if s == "profile": fields[0].text = game.nick
 	if s == "join":
 		fields[2].clear()
 		fields[2].secret = true
 		fields[2].virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	if s != "join": fields[2].clear()
+	if s == "settings":
+		fields[1].text = game.room_title if game.host else game.nick
+		fields[2].secret = false
+		fields[2].virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		fields[2].text = game.pin if game.host else game.six()
+		seats = game.capacity if game.host else 10
+		colors = game.distinct
+		names = game.reveal
 
 func _draw():
 	if !game: return
@@ -80,17 +91,34 @@ func _draw():
 			button("sound", "SFX ON" if g.sound else "SFX OFF", w - 200, h - 106, 135)
 			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("061317ed"))
-		var headings = {"profile": "YOUR PROFILE", "friends": "PRIVATE ROOM", "join": "JOIN ROOM", "joining": "AWAITING HOST" if g.waiting else "CONNECTING...", "browse": "NEARBY ROOMS", "showqr": "PRIVATE INVITE", "requests": "JOIN REQUESTS", "lobby": "BASE CAMP", "pick": "CHOOSE YOUR DROP", "shop": "DINO SKINS", "help": "FIELD GUIDE", "pause": "MATCH LIVE" if g.net else "PAUSED", "win": "WINNER WINNER DINO DINNER!" if g.mine != g.fake else "THE LAST PREDATOR", "loss": "HUNT OVER"}
+		var headings = {"settings": "ROOM SETTINGS" if g.host else "CREATE ROOM", "profile": "YOUR PROFILE", "friends": "PRIVATE ROOM", "join": "JOIN ROOM", "joining": "AWAITING HOST" if g.waiting else "CONNECTING...", "browse": "NEARBY ROOMS", "showqr": "PRIVATE INVITE", "requests": "JOIN REQUESTS", "lobby": "BASE CAMP", "pick": "CHOOSE YOUR DROP", "shop": "DINO SKINS", "help": "FIELD GUIDE", "pause": "MATCH LIVE" if g.net else "PAUSED", "win": "WINNER WINNER DINO DINNER!" if g.mine != g.fake else "THE LAST PREDATOR", "loss": "HUNT OVER"}
 		text(headings.get(g.state, "DINO HUNT"), x, 99, 53, ORANGE, title, true)
 		var back = "home"
 		match g.state:
+			"settings":
+				back = "lobby" if g.host else "friends"
+				text("Room name", x - 394, 149, 24)
+				text("6-digit PIN", x + 17, 149, 24)
+				for i in [1, 2]:
+					fields[i].position = Vector2(x - 394 + (i - 1) * 411, 163)
+					fields[i].size = Vector2(377, 67)
+				text("PLAYER LIMIT   /   Host included", x - 394, 301, 28)
+				button("less", "-", x + 92, 250, 85)
+				text(str(seats), x + 240, 300, 36, ORANGE, font, true)
+				button("plus", "+", x + 310, 250, 85)
+				button("colors", "PLAYER COLORS" if colors else "NORMAL", x - 394, 353, 377, colors)
+				button("names", "BITE NAMES   ON" if names else "BITE NAMES   OFF", x + 17, 353, 377, names)
+				text("Unique player colors, gray wildlife" if colors else "Everyone shares one color", x - 205, 462, 22, CREAM, font, true)
+				text("Only the pair sees names for 3s" if names else "Bites keep names private", x + 206, 462, 22, CREAM, font, true)
+				button("apply", "SAVE CHANGES" if g.host else "CREATE ROOM", x - 172, 515, 344, true)
 			"profile", "join":
+				fields[2].size = Vector2(510, 70)
 				for i in 3: fields[i].position = Vector2(x - 255, 154 + max(0, i - 1) * 86)
 				var edit = g.state == "profile"
 				if edit: text("Saved on this device    /    1 to 16 characters", x, 289, 26, CREAM, font, true)
 				button("rename" if edit else "connect", "SAVE NAME" if edit else "CONNECT", x - 145, 333, 290, true)
 				if !edit:
-					text("ROOM  " + g.room_id + "    /    Enter the host’s PIN", x, 201, 29, CREAM, font, true)
+					text(g.room_title + "   /   " + g.room_id + "    /    Enter PIN", x, 201, 29, CREAM, font, true)
 					back = "browse"
 			"friends":
 				text("%d–10 players including host    /    Same Wi-Fi or hotspot" % g.MIN_PLAYERS, x, 199, 32, CREAM, font, true)
@@ -114,8 +142,14 @@ func _draw():
 					g.page = min(g.page, int((keys.size() - 1) / 4))
 					for j in range(4 * g.page, min(4 * g.page + 4, keys.size())):
 						var k = keys[j]
-						button("near" + k, "ROOM   " + k + "          /          " + str(g.found[k][1]) + " of 10          JOIN", x - 326, 151 + 93 * (j % 4), 652)
-					if keys.size() > 4: button("more", "NEXT", x + 345, 430, 168)
+						var item = g.found[k]
+						var top = 143 + 94 * (j % 4)
+						draw_rect(Rect2(x - 428, top, 668, 82), Color("23383d"))
+						text(item[4], x - 403, top + 34, 28)
+						text("HOST   " + item[5] + "    /    #" + k.left(6), x - 403, top + 65, 22, CREAM)
+						text(str(item[1]) + " / " + str(item[3]), x + 144, top + 51, 28, ORANGE, font, true)
+						button("near" + k, "JOIN", x + 254, top + 4, 174, true)
+					if keys.size() > 4: button("more", "NEXT", x + 152, 550, 168)
 				button("browse", "REFRESH", x - 118, 550, 236, true)
 			"showqr":
 				back = "lobby"
@@ -135,8 +169,9 @@ func _draw():
 					button("yes" + str(first), "ACCEPT", x - 246, 363, 232, true)
 					button("no" + str(first), "DECLINE", x + 14, 363, 232)
 			"lobby":
-				text("ROOM   " + g.room_id + ("      /      PIN   " + g.pin if g.host else "      /      Connected"), x, 150, 29, CREAM, font, true)
-				text("%d / 10 PLAYERS      •      MINIMUM %d      •      %d MIN" % [g.roster.size(), g.MIN_PLAYERS, g.minutes], x, 195, 25, ORANGE, font, true)
+				text(g.room_title + "     /     #" + g.room_id + ("     PIN  " + g.pin if g.host else ""), x, 146, 29, CREAM, font, true)
+				var rules = ("PLAYER COLORS" if g.distinct else "NORMAL") + ("   •   BITE NAMES ON" if g.reveal else "   •   BITE NAMES OFF")
+				text("%d / %d PLAYERS    •    MIN %d    •    %d MIN    •    %s" % [g.roster.size(), g.capacity, g.MIN_PLAYERS, g.minutes, rules], x, 190, 24, ORANGE, font, true)
 				var j = 0
 				for peer in g.roster:
 					var row = g.roster[peer]
@@ -144,18 +179,20 @@ func _draw():
 					var top = 215 + 50 * (j % 5)
 					draw_rect(Rect2(left, top, 490, 44), Color("304240ae"))
 					text(row[0], left + 13, top + 31, 24)
-					text(g.ZONES[row[1]], left + 282, top + 31, 21, ORANGE)
+					if peer == 1: text("HOST / ADMIN", left + 313, top + 31, 21, ORANGE)
+					elif peer == g.net.get_unique_id(): text("YOU", left + 344, top + 31, 21, CREAM)
 					if g.host and peer != 1:
 						text("KICK", left + 431, top + 30, 20, ORANGE)
 						buttons["kick" + str(peer)] = Rect2(left + 417, top, 71, 44)
 					j += 1
-				button("pick", "DROP AREA", x - 353, 490, 207)
+				button("pick", "DROP   " + g.ZONES[g.area], x - 476, 490, 277)
 				if g.host:
 					button("showqr", "SHOW QR", x - 337, h - 104, 193)
 					button("requests", "REQUESTS   " + str(g.queue.size()), x - 128, h - 104, 246, !g.queue.is_empty())
 					button("lock", "UNLOCK" if g.locked else "LOCK", x + 134, h - 104, 200)
-					button("time", str(g.minutes) + " MIN", x - 130, 490, 182)
-					button("play", "START MATCH", x + 68, 490, 285, g.roster.size() >= g.MIN_PLAYERS)
+					button("settings", "SETTINGS", x - 187, 490, 197)
+					button("time", str(g.minutes) + " MIN", x + 22, 490, 147)
+					button("play", "START MATCH", x + 181, 490, 295, g.roster.size() >= g.MIN_PLAYERS)
 				else: text("Waiting for the host", x + 98, 539, 30, CREAM, font, true)
 			"pick":
 				var origin = Vector2(x - 215, y + 19)
@@ -175,6 +212,7 @@ func _draw():
 				if !g.net:
 					button("role", ["RANDOM ROLE", "HUNTER", "FAKE DINO"][g.choice], x + 89, 416, 239)
 					button("time", str(g.minutes) + " MIN", x + 342, 416, 157)
+					button("solo_colors", "PLAYER COLORS" if g.distinct else "NORMAL", x + 89, 602, 410, g.distinct)
 				else: back = "lobby"
 				button("land", "CONFIRM DROP" if g.net else "START SOLO", x + 89, 509, 410, true)
 			"shop":
@@ -193,6 +231,8 @@ func _draw():
 			"win", "loss":
 				text(g.winner_name, x, 234, 50, CREAM, title, true)
 				text(g.result, x, 306, 30, ORANGE, font, true)
+				if g.bite_label != "" and g.bite_until > g.clock:
+					text(g.bite_label, x, 352, 24, CREAM, font, true)
 				text("HUNTS   %d       /       +%d COINS       /       BALANCE   %d" % [g.kills, g.points, g.coins], x, 407, 31, CREAM, font, true)
 		if g.info != "": text(g.info, x, h - 38 if g.state != "lobby" else 121, 21, ORANGE, font, true)
 		button(back, "LEAVE" if g.net and back == "home" else "BACK", 64, h - 104, 165)
@@ -218,9 +258,13 @@ func _draw():
 		var deg = posmod(az * 15, 360)
 		text({0: "N", 90: "E", 180: "S", 270: "W"}.get(deg, str(deg)), w / 2 + (az * 15 - rad_to_deg(g.yaw)) * 4, 119, 20, CREAM, font, true)
 	var spec = g.mine != g.watchers
-	var msg = "Watching " + g.hero.alias if spec else g.note if g.until > g.clock else ("FAKE" if g.mine == g.fake else "HUNTER") + "    /    +" + str(g.points) + " COINS"
+	var msg = "SPECTATING    /    " + g.hero.alias if spec else g.note if g.until > g.clock else ("FAKE" if g.mine == g.fake else "HUNTER") + "    /    +" + str(g.points) + " COINS"
 	if g.hero.hidden: msg += "   •   HIDDEN"
-	text(msg, x, 166, 26, CREAM, font, true)
+	if spec: draw_rect(Rect2(x - 225, 133, 450, 49), INK)
+	text(msg, x, 166, 26, ORANGE if spec else CREAM, font, true)
+	if g.bite_until > g.clock and g.bite_label != "":
+		draw_rect(Rect2(x - 286, 190, 572, 46), INK)
+		text(g.bite_label, x, 222, 26, CREAM, font, true)
 	var radar = Vector2(w - 160, 133)
 	draw_circle(radar, 94, Color("08181cea"))
 	for r in [47, 94]: draw_arc(radar, r, 0, TAU, 70, Color("eeeeee99"), 2)
@@ -250,11 +294,26 @@ func _draw():
 			var foot = radar + (d * 1.5).limit_length(78)
 			draw_line(foot - Vector2(3, 5), foot - Vector2(3, 0), CREAM, 4)
 			draw_line(foot + Vector2(3, 0), foot + Vector2(3, 5), CREAM, 4)
+	var radius = g.zone_radius()
+	var edge = radius - pivot.length()
+	var center = radar - pivot.rotated(-g.yaw) * 1.5
+	if edge < 63:
+		var previous = center + Vector2.RIGHT * radius * 1.5
+		for i in range(1, 145):
+			var next = center + Vector2.RIGHT.rotated(TAU * i / 144.0) * radius * 1.5
+			if next.distance_to(radar) < 93 and previous.distance_to(radar) < 93:
+				draw_line(previous, next, Color("49dfff"), 4, true)
+			previous = next
+	var closing = g.clock > g.minutes * 25.2 and g.clock < g.minutes * 58.8
+	var zone_msg = ("CLOSING " if closing else "ZONE ") + str(max(0, ceili(edge))) + " m"
+	draw_rect(Rect2(60, 164, 221, 43), INK)
+	text(zone_msg, 73, 194, 24, Color("7feaff"))
 	draw_circle(radar, 5, Color("75fff2"))
 	if pivot.length() > g.zone_radius() - 10:
 		var to_center = (- pivot).rotated(- g.yaw).normalized()
 		draw_line(radar, radar + to_center * 35, Color.CYAN, 4)
-		text("MOVE IN", w - 160, 260, 23, ORANGE, font, true)
+		text("MOVE IN", w - 160, 260, 23, Color("8bffff"), font, true)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.12,0.63,1.0,0.08 + 0.035*sin(g.clock*5.0)))
 	ring(Vector2(w - 325, 66), 37, "II")
 	var joy = Vector2(185, h - 155)
 	ring(joy, 99, "")
@@ -299,6 +358,7 @@ func press(id, p):
 			match key:
 				"home": g.drop_room()
 				"solo": g.change("pick")
+				"solo_colors": g.distinct = !g.distinct
 				"land":
 					if g.net:
 						if g.host:
@@ -318,7 +378,12 @@ func press(id, p):
 						g.save()
 						g.change("home")
 					else: g.info = "Enter a display name"
-				"create": g.open_room()
+				"create": g.change("settings")
+				"less": seats = max(max(g.MIN_PLAYERS, g.roster.size()), seats - 1)
+				"plus": seats = min(g.MAX_PLAYERS, seats + 1)
+				"colors": colors = !colors
+				"names": names = !names
+				"apply": g.configure(fields[1].text.strip_edges(), fields[2].text.strip_edges(), seats, colors, names)
 				"connect": g.join_room(g.address, fields[2].text.strip_edges())
 				"browse": g.browse()
 				"more": g.page = (g.page + 1) % ceili(g.found.size() / 4.0)
@@ -344,7 +409,9 @@ func press(id, p):
 						var code = key.substr(4)
 						if g.found.has(code):
 							g.address = g.found[code][0]
-							g.room_id = code
+							g.room_id = code.left(6)
+							g.join_port = g.found[code][6]
+							g.room_title = g.found[code][4]
 							g.stop_radio()
 							g.change("join")
 					elif key.begins_with("yes"): g.decide(int(key.substr(3)), true)

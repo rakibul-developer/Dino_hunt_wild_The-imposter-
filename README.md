@@ -1,12 +1,16 @@
 # Dino_hunt_wild_The-imposter-
 
-Dino Hunt Wild 0.6.1 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
+Dino Hunt Wild 0.7 is a landscape Android dinosaur hunting game. One player is the impostor. The hunter who lands the final bite wins. The impostor wins by surviving the timer or eliminating the hunters.
 
 ## Play
 
 - **Solo + Bots** lets you select a drop location, role and match length.
-- **Play With Friends** supports 3–10 players (including the host) on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
-- UDP ports 24751 and 24752 handle gameplay and room discovery. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
+- **Play With Friends** supports 2–10 players (including the host) on a trusted local Wi-Fi network. One device hosts. Other players select **Nearby Rooms** and enter the PIN, or scan the private invite in the app. The host approves each player in **Requests**.
+- Use version 0.7 on every device. Multiple hosts can run independent rooms on the same network. Each uses a pair of UDP ports in 24751–24770. Guest networks with client isolation may prevent connections. Keep the host active. No public matchmaking server is included.
+- The creator is the **Host / Admin**. Under **Settings** choose a room name, six-digit PIN and player limit including the host. You can start at two players without filling all seats. Names must be unique within the room, including pending requests. Changing the PIN invalidates pending requests and updates the QR invite.
+- Each player sees their own drop selection. The host device processes all drops to run the simulation. The game sends live positions once play starts. This is a trusted LAN game, not protection against modified clients.
+- **Normal** uses the host’s chosen skin for everyone. **Player Colors** assigns distinct colors to human players and gray to AI. **Bite Names** optionally shows a three-second attacker and target label to those two players. Spectators can cycle through surviving players with **Next**.
+- A glowing blue wall and a cyan radar arc mark the shrinking playable area. The zone readout shows metres to its edge.
 - Swipe to look, use the joystick to move and hold Bite within four metres. Wild kills earn one coin and rival kills earn ten. Profiles and purchases stay on the device.
 
 ## Project layout
@@ -27,9 +31,10 @@ Import `godot/project.godot` with Godot 4.8 stable. Controls are designed for to
 cd godot
 godot --headless --import
 godot --headless -s ../tests/smoke.gd
+godot --headless -s ../tests/rooms.gd
 ```
 
-Look for the final PASS message. The test starts a solo session, checks lobby admission and minimum player count, runs a three-player loopback match and checks the final hit and reward.
+Look for a PASS in both runs. The rooms test runs two independent matches on loopback and checks admission, modes, private labels and spectating. The test starts a solo session, checks lobby admission and minimum player count, runs a three-player loopback match and checks the final hit and reward.
 
 ## Build Android
 

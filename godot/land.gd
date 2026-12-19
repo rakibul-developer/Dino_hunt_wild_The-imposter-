@@ -306,3 +306,19 @@ func animate(v, dt, t):
 	d.material_override.set_shader_parameter("reaction", Vector4(t, v.flinch, v.drop, red))
 var mimic_ref
 var sense_active = false
+
+var perimeter: MeshInstance3D
+const PLAYER_TINTS = ["f94a40", "328bff", "66d253", "ffdc36", "b360ff", "28e3d6", "ff83bc", "f98427", "d9f9ff", "78922e"]
+func build_perimeter():
+	var wall = CylinderMesh.new()
+	wall.top_radius = 1.0
+	wall.bottom_radius = 1.0
+	wall.height = 30.0
+	wall.radial_segments = 192
+	wall.cap_top = false
+	wall.cap_bottom = false
+	var mat = ShaderMaterial.new()
+	mat.shader = preload("res://boundary.gdshader")
+	perimeter = place(self, wall, mat, Vector3(0, 11, 0))
+	perimeter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	perimeter.visible = false

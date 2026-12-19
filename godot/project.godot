@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Dino Hunt Wild 0.6.1"
+config/name="Dino Hunt Wild 0.7"
 run/main_scene="res://main.tscn"
 config/icon="res://art/icon.png"
 config/quit_on_go_back=false

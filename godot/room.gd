@@ -1,6 +1,19 @@
 extends "res://land.gd"
 const PORT = 24751
-const MIN_PLAYERS = 3
+const MIN_PLAYERS = 2
+const MAX_PLAYERS = 10
+const CHANNELS = 10
+const LOBBY_STATES = ["lobby", "pick", "showqr", "requests", "settings"]
+var room_title = ""
+var capacity = MAX_PLAYERS
+var distinct = false
+var reveal = false
+var channel = 0
+var join_port = PORT
+var pending_names = {}
+var bite_label = ""
+var bite_until = 0.0
+var bite_deadline = 0
 const ZONES = ["North ridge", "East trail", "South den", "West grove", "Heartwood", "Twin caves"]
 const SPAWNS = [Vector2(0, -95), Vector2(91, 0), Vector2(0, 93), Vector2(-94, 0), Vector2.ZERO, Vector2(55, -47)]
 const SKINS = ["Amber", "Moss", "Ash", "Glacier", "Gold", "Ember"]
@@ -29,7 +42,6 @@ var waitlist = {}
 var latest = {}
 var leave_reason = ""
 var inputs = {}
-var dirty = false
 var result = ""
 var join_wait = 0.0
 var last_bonus = ""
@@ -63,13 +75,45 @@ func valid_name(n):
 func entry():
 	return [nick, area, skin_id]
 
+func settings_ok(title, code, limit):
+	if !valid_name(title) or !digits(code) or limit < max(MIN_PLAYERS, roster.size()) or limit > MAX_PLAYERS:
+		info = "Use 1–16 characters, 6 digits and enough seats for everyone."
+		hud.queue_redraw()
+		return false
+	return true
+
+func configure(title, code, limit, colors, names):
+	if net and (!host or running): return
+	if !settings_ok(title, code, limit): return
+	if !net:
+		open_room(title, code, limit, colors, names)
+		return
+	if code != pin:
+		for id in queue.keys() + waitlist.keys(): reject_peer(id, "PIN changed. Rejoin with the new PIN.")
+		pending_names.clear()
+		pin = code
+		qr = preload("res://invite.gd").make(room_id + pin)
+	room_title = title
+	capacity = limit
+	distinct = colors
+	reveal = names
+	sync()
+	call("change", "lobby")
+
 func drop_room(reason = ""):
+	room_title = ""
+	pending_names.clear()
+	channel = 0
+	join_port = PORT
+	bite_label = ""
+	capacity = MAX_PLAYERS
+	distinct = false
+	reveal = false
 	stop_radio()
 	queue.clear()
 	failures.clear()
 	denied.clear()
 	waiting = false
-	selected = ""
 	room_id = ""
 	pin = ""
 	address = ""
@@ -86,18 +130,30 @@ func drop_room(reason = ""):
 	leave_reason = ""
 	call("change", "home" if reason == "" else "friends")
 
-func open_room():
-	net = ENetMultiplayerPeer.new()
-	if net.create_server(PORT, 9) != OK:
-		drop_room("Port busy. Try again.")
+func open_room(title = "", code = "", limit = MAX_PLAYERS, colors = false, names = false):
+	if net: return
+	room_title = title if title != "" else nick
+	pin = code if code != "" else six()
+	if !settings_ok(room_title, pin, limit): return
+	capacity = limit
+	distinct = colors
+	reveal = names
+	# Separate discovery and ENet sockets for each active room.
+	for n in CHANNELS:
+		channel = n
+		if !start_radio(true): continue
+		net = ENetMultiplayerPeer.new()
+		if net.create_server(PORT + 2 * channel, MAX_PLAYERS - 1) == OK: break
+		stop_radio()
+		net = null
+	if !net:
+		drop_room("No free local room channel. Retry.")
 		return
 	host = true
 	room_id = six()
-	pin = six()
 	locked = false
 	created = Time.get_ticks_msec()
 	qr = preload("res://invite.gd").make(room_id + pin)
-	start_radio(true)
 	net.peer_connected.connect(challenge)
 	net.peer_disconnected.connect(depart)
 	roster = {1: entry()}
@@ -114,7 +170,7 @@ func join_room(ip, code):
 	host = false
 	pin = code
 	address = ip
-	if net.create_client(ip, PORT) != OK:
+	if net.create_client(ip, join_port) != OK:
 		drop_room("Cannot connect")
 		return
 	join_wait = 0.0
@@ -124,6 +180,7 @@ func join_room(ip, code):
 	call("change", "joining")
 
 func depart(id):
+	pending_names.erase(id)
 	queue.erase(id)
 	denied.erase(id)
 	hud.queue_redraw()
@@ -133,7 +190,7 @@ func depart(id):
 	if running:
 		var j = slots.find(id)
 		if j >= 0: call("forfeit", j)
-	elif state in ["lobby", "pick", "showqr", "requests"]: sync()
+	elif state in LOBBY_STATES: sync()
 
 func send(id, data, fast = false):
 	if !net or net.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED: return
@@ -145,17 +202,23 @@ func cast_room(data, fast = false):
 	for id in roster:
 		if id != 1: send(id, data, fast)
 
+func lobby_for(viewer):
+	var rows = {}
+	for id in roster:
+		rows[id] = [roster[id][0], roster[id][1] if viewer == id else -1, roster[id][2]]
+	return rows
+
 func sync():
-	cast_room(["list", roster, minutes])
+	for id in roster:
+		if id != 1: send(id, ["list", lobby_for(id), minutes, room_title, capacity, distinct, reveal])
 	hud.queue_redraw()
 
 func accept_message(id, m):
-	if m[0] == "join" and m.size() == 3 and waitlist.has(id):
+	if m[0] == "check" and m.size() == 3 and waitlist.has(id) and !pending_names.has(id):
 		var a = m[2]
 		var record = waitlist[id]
-		waitlist.erase(id)
 		var ip = record[2]
-		if state not in ["lobby", "pick", "showqr", "requests"] or locked or roster.size() >= 10:
+		if state not in LOBBY_STATES or locked or roster.size() >= capacity:
 			reject_peer(id, "Room unavailable")
 			return
 		if m[1] is not PackedByteArray or !Crypto.new().constant_time_compare(m[1], proof(record[1])):
@@ -168,11 +231,19 @@ func accept_message(id, m):
 		if a is not Array or a.size() != 3 or !valid_name(a[0]) or a[1] is not int or a[2] is not int or a[1] not in range(6) or a[2] not in range(6):
 			reject_peer(id, "Invalid profile")
 			return
-		for row in roster.values() + queue.values().map(func(v): return v[0]):
+		for row in roster.values() + queue.values().map(func(v): return v[0]) + pending_names.values():
 			if row[0].to_lower() == a[0].to_lower():
 				reject_peer(id, "Name in use. Change your profile.")
 				return
-		queue[id] = [a, Time.get_ticks_msec() + 45000]
+		pending_names[id] = a
+		send(id, ["available"])
+	elif m[0] == "join" and pending_names.has(id) and waitlist.has(id):
+		if locked or running or roster.size() >= capacity:
+			reject_peer(id, "Room unavailable")
+			return
+		waitlist.erase(id)
+		queue[id] = [pending_names[id], Time.get_ticks_msec() + 45000]
+		pending_names.erase(id)
 		send(id, ["wait"])
 		hud.queue_redraw()
 	elif roster.has(id) and running and m[0] == "ctrl" and m.size() == 2:
@@ -182,7 +253,7 @@ func accept_message(id, m):
 				if !is_finite(n) or abs(n) > 10000: return
 			inputs[id] = c
 			latest[id] = clock
-	elif roster.has(id) and state in ["lobby", "pick", "showqr", "requests"] and m[0] == "zone" and m.size() == 2 and m[1] is int and m[1] in range(6):
+	elif roster.has(id) and state in LOBBY_STATES and m[0] == "zone" and m.size() == 2 and m[1] is int and m[1] in range(6):
 		roster[id][1] = m[1]
 		sync()
 
@@ -190,14 +261,24 @@ func read_host(m):
 	match m[0]:
 		"challenge":
 			if state == "joining" and m.size() == 3 and m[1] == room_id and m[2] is PackedByteArray and m[2].size() == 24:
-				send(1, ["join", proof(m[2]), entry()])
+				send(1, ["check", proof(m[2]), entry()])
 			else: leave_reason = "Room changed. Try again."
+		"available":
+			if state == "joining": send(1, ["join"])
+		"bite":
+			if running and reveal and m.size() == 3 and mine in [m[1], m[2]]:
+				show_bite(m[1], m[2])
 		"wait":
 			waiting = true
 			join_wait = 0.0
 			hud.queue_redraw()
 		"no": leave_reason = str(m[1])
 		"list":
+			if m.size() != 7 or running: return
+			room_title = m[3]
+			capacity = m[4]
+			distinct = m[5]
+			reveal = m[6]
 			roster = m[1]
 			minutes = m[2]
 			if state != "pick": call("change", "lobby")
@@ -217,6 +298,9 @@ func poll_room(dt):
 	poll_invites(dt)
 	if !net: return
 	if state in ["win", "loss"]:
+		if bite_label != "" and Time.get_ticks_msec() >= bite_deadline:
+			bite_label = ""
+			hud.queue_redraw()
 		if net.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED: net.poll()
 		return
 	net.poll()
@@ -235,6 +319,7 @@ func poll_room(dt):
 	for id in waitlist.keys():
 		if Time.get_ticks_msec() > waitlist[id][0]:
 			waitlist.erase(id)
+			pending_names.erase(id)
 			net.disconnect_peer(id)
 	for id in denied.keys():
 		if Time.get_ticks_msec() > denied[id]:
@@ -245,9 +330,21 @@ func poll_room(dt):
 	if host and !running and Time.get_ticks_msec() - created > 900000: leave_reason = "Lobby expired after 15 min"
 	if leave_reason != "": drop_room(leave_reason)
 
+func show_bite(a, b):
+	if a not in range(total) or b not in range(total) or mine not in [a, b]: return
+	bite_label = creatures[a].alias + "  >  " + creatures[b].alias
+	bite_until = clock + 3.0
+	bite_deadline = Time.get_ticks_msec() + 3000
+
+func report_bite(a, b):
+	if !reveal or !net or !host or a >= total or b >= total: return
+	for i in [a, b]:
+		if i == mine: show_bite(a, b)
+		elif roster.has(slots[i]): send(slots[i], ["bite", a, b])
+
 func launch():
 	if net:
-		if !host or roster.size() < MIN_PLAYERS or roster.size() > 10: return
+		if !host or roster.size() < MIN_PLAYERS or roster.size() > capacity: return
 		stop_radio()
 		for id in queue.keys(): reject_peer(id, "Match started")
 		net.refuse_new_connections = true
@@ -260,11 +357,14 @@ func launch():
 	var f = randi() % total if net or choice == 0 else (0 if choice == 2 else randi_range(1, total - 1))
 	var draws = []
 	for id in slots: draws.append(roster[id])
-	if net: cast_room(["go", slots, f, draws])
+	if net:
+		for id in slots:
+			if id == 1: continue
+			var private_rows = lobby_for(id)
+			send(id, ["go", slots, f, slots.map(func(peer): return private_rows[peer])])
 	call("begin", f, draws)
 const DISC = 24752
 var room_id = ""
-var selected = ""
 var qr = PackedByteArray()
 var radio: PacketPeerUDP
 var search_delay = 0.0
@@ -312,6 +412,7 @@ func challenge(id):
 	send(id, ["challenge", room_id, nonce])
 
 func reject_peer(id, msg):
+	pending_names.erase(id)
 	queue.erase(id)
 	waitlist.erase(id)
 	send(id, ["no", msg])
@@ -320,7 +421,7 @@ func reject_peer(id, msg):
 
 func decide(id, allow):
 	if !host or !queue.has(id): return
-	if !allow or locked or roster.size() >= 10:
+	if !allow or locked or roster.size() >= capacity:
 		reject_peer(id, "Host declined request")
 	else:
 		roster[id] = queue[id][0]
@@ -351,21 +452,24 @@ func stop_radio():
 func start_radio(server):
 	stop_radio()
 	radio = PacketPeerUDP.new()
-	if radio.bind(DISC if server else 0, "0.0.0.0") != OK:
+	if radio.bind(DISC + 2 * channel if server else 0, "0.0.0.0") != OK:
 		radio = null
-		info = "Local discovery unavailable. Retry on private Wi-Fi."
-		return
+		if !server: info = "Local discovery unavailable. Retry on private Wi-Fi."
+		return false
 	radio.set_broadcast_enabled(true)
 	search_delay = 0.0
 	search_nonce = Crypto.new().generate_random_bytes(8).hex_encode()
+	return true
 
 func browse():
 	call("change", "browse")
 	start_radio(false)
 
 func query(ip):
-	radio.set_dest_address(ip, DISC)
-	radio.put_packet(("DH6?" + search_nonce).to_ascii_buffer())
+	var request = ("DH7?" + search_nonce).to_ascii_buffer()
+	for n in CHANNELS:
+		radio.set_dest_address(ip, DISC + 2 * n)
+		radio.put_packet(request)
 
 func probe():
 	query("255.255.255.255")
@@ -397,21 +501,26 @@ func poll_invites(dt):
 		var raw = radio.get_packet()
 		var ip = radio.get_packet_ip().trim_prefix("::ffff:")
 		var port = radio.get_packet_port()
-		if raw.size() > 128 or !local(ip): continue
-		var m = raw.get_string_from_ascii()
+		if raw.size() > 320 or !local(ip): continue
+		var m = raw.get_string_from_utf8()
 		if host:
-			if locked or running or roster.size() >= 10 or m.length() != 20 or !m.begins_with("DH6?"): continue
+			if locked or running or roster.size() >= capacity or m.length() != 20 or !m.begins_with("DH7?"): continue
 			radio.set_dest_address(ip, port)
-			radio.put_packet(("DH6!" + m.substr(4) + "/" + room_id + "/" + str(roster.size())).to_ascii_buffer())
-		elif port == DISC and m.begins_with("DH6!" + search_nonce + "/"):
-			var parts = m.split("/")
-			if parts.size() != 3 or !digits(parts[1]) or int(parts[2]) not in range(1, 10): continue
-			var key = parts[1]
+			var listing = [room_id, roster.size(), capacity, room_title, nick]
+			radio.put_packet(("DH7!" + m.substr(4) + JSON.stringify(listing)).to_utf8_buffer())
+		elif port in range(DISC, DISC + 2 * CHANNELS, 2) and m.begins_with("DH7!" + search_nonce):
+			var parts = JSON.parse_string(m.substr(20))
+			if parts is not Array or parts.size() != 5 or parts[0] is not String or !digits(parts[0]): continue
+			if parts[1] is not float or parts[2] is not float or !valid_name(parts[3]) or !valid_name(parts[4]): continue
+			var cap = int(parts[2])
+			if cap < MIN_PLAYERS or cap > MAX_PLAYERS or int(parts[1]) not in range(1, cap): continue
+			var key = parts[0] + "@" + ip + "@" + str(port)
 			if found.size() >= 48 and !found.has(key): continue
-			found[key] = [ip, int(parts[2]), Time.get_ticks_msec() + 4300]
+			found[key] = [ip, int(parts[1]), Time.get_ticks_msec() + 4300, cap, parts[3], parts[4], port - 1]
 			hud.queue_redraw()
-			if wanted != "" and key == wanted.left(6):
-				room_id = key
+			if wanted != "" and parts[0] == wanted.left(6):
+				room_id = parts[0]
+				join_port = port - 1
 				join_room(ip, wanted.right(6))
 				return
 

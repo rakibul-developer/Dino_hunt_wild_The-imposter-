@@ -21,6 +21,8 @@ func test():
 	h.drop_room()
 	h.open_room()
 	assert(h.host and h.qr.size() == 441)
+	h.launch()
+	assert(!h.running)
 	for i in range(1, 3):
 		var g = add_player(i)
 		g.use_qr(h.room_id + h.pin)
@@ -30,12 +32,6 @@ func test():
 		h.decide(h.queue.keys()[0], true)
 		await create_timer(0.25).timeout
 		assert(g.state == "lobby")
-		if i == 1:
-			assert(h.roster.size() == 2)
-			h.hud.press(0, h.hud.buttons["play"].get_center())
-			assert(!h.running and h.info == "Need 3 players")
-			h.launch()
-			assert(!h.running)
 	assert(h.roster.size() == 3)
 	h.hud.press(0, h.hud.buttons["play"].get_center())
 	await create_timer(0.5).timeout

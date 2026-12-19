@@ -48,6 +48,7 @@ func _ready():
 	save()
 	seed(59381)
 	setup()
+	build_perimeter()
 	randomize()
 	for tree in palms: add_block(Vector2(tree.x, tree.z), 0.81)
 	for rock in rocks: add_block(Vector2(rock.x, rock.y), rock.z + 0.46)
@@ -188,7 +189,7 @@ func _notification(what):
 		elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 			if state == "home": get_tree().quit()
 			elif state == "pause": change("hunt")
-			elif state in ["pick", "requests", "showqr"] and net: change("lobby")
+			elif state in ["pick", "requests", "showqr", "settings"] and net: change("lobby")
 			else: drop_room()
 var press_time = 0.0
 var trick_time = 0.0
@@ -204,7 +205,19 @@ var live_count = 0
 var elapsed_send = 0.0
 var winner_name = ""
 
+func match_model(idx, skin):
+	var model = spawn(skin)
+	if distinct:
+		var tint = PLAYER_TINTS[idx] if idx < total and (net or idx == 0) else "989898"
+		model.material_override.set_shader_parameter("tint", Color(tint))
+		model.material_override.set_shader_parameter("player_palette", true)
+	return model
+
 func begin(f, draws):
+	bite_label = ""
+	bite_until = 0.0
+	perimeter.visible = true
+	perimeter.scale = Vector3(128, 1, 128)
 	for v in creatures:
 		v.obj.queue_free()
 		v.pad.queue_free()
@@ -237,9 +250,12 @@ func begin(f, draws):
 	result = ""
 	for i in total + 50:
 		var human = i < total
-		var loc = SPAWNS[draws[i][1]] + Vector2.UP.rotated(i * 2.4) * 5 if human else Vector2.UP.rotated(i * 2.4) * (14 + (i * 43) % 109)
+		var loc = SPAWNS[max(0, draws[i][1])] + Vector2.UP.rotated(i * 2.4) * 5 if human else Vector2.UP.rotated(i * 2.4) * (14 + (i * 43) % 109)
 		var skin = draws[i][2] if human else i % 6
-		var v = {"p": loc, "dest": loc, "pad": shadow_pad(), "dir": 0.0, "obj": spawn(skin), "skin": skin, "hp": 165 if i == fake else 100 if human else 48, "cd": -1.0, "phase": 0.0, "motion": 0.0, "size": 1.0 if human else 0.71, "dead": 0.0, "turn": 0.0, "goal": -1, "pending": -2, "flinch": 0.0, "drop": 0.76, "energy": 100.0, "score": 0, "frags": 0, "alias": draws[i][0] if human else "Wild", "ping": -10.0, "signal": Vector2.ZERO, "hidden": false, "rush": false, "skill": 0.0, "hits": 0, "hurt": 0, "step": 0.0, "speed": 0.0}
+		if !distinct: skin = draws[0][2]
+		var v = {"p": loc, "dest": loc, "pad": shadow_pad(), "dir": 0.0, "obj": match_model(i, skin), "skin": skin, "hp": 165 if i == fake else 100 if human else 48, "cd": -1.0, "phase": 0.0, "motion": 0.0, "size": 1.0 if human else 0.71, "dead": 0.0, "turn": 0.0, "goal": -1, "pending": -2, "flinch": 0.0, "drop": 0.76, "energy": 100.0, "score": 0, "frags": 0, "alias": draws[i][0] if human else "Wild", "ping": -10.0, "signal": Vector2.ZERO, "hidden": false, "rush": false, "skill": 0.0, "hits": 0, "hurt": 0, "step": 0.0, "speed": 0.0}
+		# Remote drops stay off the map until the host sends live positions.
+		if human and draws[i][1] == -1: v.p = Vector2(500, 500)
 		avoid(v)
 		v.dest = v.p
 		creatures.append(v)
@@ -323,6 +339,7 @@ func contact(i):
 			best = cost
 	if b < 0: return
 	var v = creatures[b]
+	report_bite(i, b)
 	v.hp -= (50 if u.skill > 24.0 else 40) if i == fake else 34
 	v.hurt += 1
 	v.flinch = 1.0
@@ -453,6 +470,7 @@ func apply_frame(now, packet):
 	for i in creatures.size():
 		var v = creatures[i]
 		v.dest = Vector2(data[k], data[k + 1])
+		if v.p.length() > 150: v.p = v.dest
 		v.dir = data[k + 2]
 		v.hp = int(data[k + 3])
 		v.cd = data[k + 4]
@@ -534,6 +552,7 @@ func _process(dt):
 	if me.score > points: alert("+" + str(me.score - points) + " COINS", 1.3)
 	points = me.score
 	if hero.dead > 0: spectate()
+	perimeter.scale = Vector3(zone_radius(), 1, zone_radius())
 	downpour = fmod(clock, 150.0) > 121.0
 	var night = pow(sin(PI * clock / (minutes * 60.0)), 4)
 	sun.light_energy = 0.94 - night * 0.62 - (0.12 if downpour else 0.0)
@@ -552,7 +571,7 @@ func _process(dt):
 	if disguise != masked:
 		masked = disguise
 		mimic.obj.queue_free()
-		mimic.obj = spawn((mimic.skin + 2) % 6 if masked else mimic.skin)
+		mimic.obj = match_model(fake, mimic.skin)
 		if mine == fake and masked: fx("pulse")
 	for j in creatures.size():
 		var v = creatures[j]

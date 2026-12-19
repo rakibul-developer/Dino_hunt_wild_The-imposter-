@@ -5,6 +5,7 @@ uniform vec3 tint:source_color=vec3(1.);
 uniform vec4 pose;
 uniform vec4 reaction;
 uniform float morph;
+uniform bool player_palette = false;
 varying vec3 rest;
 varying float tag;
 void vertex(){
@@ -55,6 +56,7 @@ void fragment(){
  hide=mix(hide,vec3(dot(hide,vec3(.25,.65,.1))),.39);
  float detail=texture(hide_tex,uv*2.3).r;
  float back=smoothstep(1.37,2.,rest.y+.25*sin(rest.z*4.));
+ if(player_palette){hide=vec3(dot(hide,vec3(.27,.58,.15)));}
  vec3 base=hide*tint*(1.48+detail*.79)*mix(1.23,.73,back);
  base=mix(base,vec3(.39,.281,.173)*(.7+detail),.57*(1.-smoothstep(.79,1.35,rest.y))*float(tag<.5));
  if(abs(tag-3.)<.2){base=vec3(1.,.51,.045);EMISSION=mix(vec3(.47,.2,.01),vec3(4.,.01,0.),reaction.w);}
